@@ -4,7 +4,9 @@ const {
   registerStudent,
   registerStaff,
   login,
-  getMe
+  getMe,
+  forgotPassword,
+  resetPassword
 } = require('../controllers/auth.controller');
 const { authenticateToken } = require('../middleware/auth.middleware');
 
@@ -12,6 +14,8 @@ const { authenticateToken } = require('../middleware/auth.middleware');
 router.post('/register/student', registerStudent);
 router.post('/register/staff', registerStaff);
 router.post('/login', login);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 
 // Protected Identity & Profile Endpoint
 router.get('/me', authenticateToken, getMe);

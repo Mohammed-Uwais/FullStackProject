@@ -1,7 +1,39 @@
 const jwt = require('jsonwebtoken');
 const { User, Student, Staff } = require('../models');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'college_dailycoding_super_secret_jwt_key_2026';
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || !secret.trim()) {
+    throw new Error('JWT_SECRET environment variable must be set before starting the server.');
+  }
+  return secret;
+};
+
+/**
+ * Helper: Load or initialize role-specific profile onto req
+ */
+const attachRoleProfile = async (req, user) => {
+  if (user.role === 'student') {
+    let studentProfile = await Student.findOne({ userId: user._id });
+    if (!studentProfile) {
+      studentProfile = await Student.create({
+        userId: user._id,
+        rollNumber: 'ROLL-' + user._id.toString().substring(18).toUpperCase(),
+        department: 'Computer Science Engineering',
+        batch: '',
+        currentStreak: 0,
+        longestStreak: 0,
+        totalSolved: 0
+      });
+    }
+    req.student = studentProfile;
+    req.profile = studentProfile;
+  } else if (user.role === 'staff') {
+    const staffProfile = await Staff.findOne({ userId: user._id });
+    req.staff = staffProfile;
+    req.profile = staffProfile;
+  }
+};
 
 /**
  * Middleware: Verify Bearer JWT token and load authenticated user context
@@ -17,7 +49,7 @@ const authenticateToken = async (req, res, next) => {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, getJwtSecret());
 
     // Fetch user without password
     const user = await User.findById(decoded.id);
@@ -28,30 +60,8 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // Attach user information
     req.user = user;
-
-    // Attach role-specific profile (Student or Staff)
-    if (user.role === 'student') {
-      let studentProfile = await Student.findOne({ userId: user._id });
-      if (!studentProfile) {
-        studentProfile = await Student.create({
-          userId: user._id,
-          rollNumber: 'ROLL-' + user._id.toString().substring(18).toUpperCase(),
-          department: 'Computer Science & Engineering',
-          batch: '2022-2026',
-          currentStreak: 0,
-          longestStreak: 0,
-          totalSolved: 0
-        });
-      }
-      req.student = studentProfile;
-      req.profile = studentProfile;
-    } else if (user.role === 'staff') {
-      let staffProfile = await Staff.findOne({ userId: user._id });
-      req.staff = staffProfile;
-      req.profile = staffProfile;
-    }
+    await attachRoleProfile(req, user);
 
     next();
   } catch (error) {
@@ -61,7 +71,7 @@ const authenticateToken = async (req, res, next) => {
         message: 'Authentication token has expired. Please log in again.'
       });
     }
-    return res.status(403).json({
+    return res.status(401).json({
       success: false,
       message: 'Invalid or tampered authentication token.'
     });
@@ -77,30 +87,11 @@ const optionalAuth = async (req, res, next) => {
     const authHeader = req.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, getJwtSecret());
       const user = await User.findById(decoded.id);
       if (user) {
         req.user = user;
-        if (user.role === 'student') {
-          let studentProfile = await Student.findOne({ userId: user._id });
-          if (!studentProfile) {
-            studentProfile = await Student.create({
-              userId: user._id,
-              rollNumber: 'ROLL-' + user._id.toString().substring(18).toUpperCase(),
-              department: 'Computer Science & Engineering',
-              batch: '2022-2026',
-              currentStreak: 0,
-              longestStreak: 0,
-              totalSolved: 0
-            });
-          }
-          req.student = studentProfile;
-          req.profile = studentProfile;
-        } else if (user.role === 'staff') {
-          let staffProfile = await Staff.findOne({ userId: user._id });
-          req.staff = staffProfile;
-          req.profile = staffProfile;
-        }
+        await attachRoleProfile(req, user);
       }
     }
   } catch (err) {
@@ -143,5 +134,5 @@ module.exports = {
   authenticateToken,
   optionalAuth,
   requireRole,
-  JWT_SECRET
+  getJwtSecret
 };

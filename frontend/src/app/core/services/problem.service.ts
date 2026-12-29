@@ -3,12 +3,13 @@ import { HttpClient } from '@angular/common/http';
 import { BehaviorSubject, Observable, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { Problem } from '../models/problem.model';
+import { API_BASE_URL } from '../config/api.config';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ProblemService {
-  private readonly apiUrl = 'http://localhost:5000/api/problems';
+  private readonly apiUrl = `${API_BASE_URL}/problems`;
 
   // Active problem selected by student from Problem Library or Switcher
   private selectedProblemSubject = new BehaviorSubject<Problem | null>(null);
@@ -28,7 +29,7 @@ export class ProblemService {
    * Check Backend & Database Health
    */
   checkHealth(): Observable<any> {
-    return this.http.get<{ status: string; database: { status: string; connected: boolean; host: string } }>('http://localhost:5000/api/health').pipe(
+    return this.http.get<{ status: string; database: { status: string; connected: boolean; host: string }; runtimes?: Record<string, boolean> }>(`${API_BASE_URL}/health`).pipe(
       catchError((err) => {
         console.error('[ProblemService] Health check failed:', err);
         return of({ status: 'offline', database: { status: 'disconnected', connected: false } });

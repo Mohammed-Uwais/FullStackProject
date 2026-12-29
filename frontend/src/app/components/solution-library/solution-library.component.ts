@@ -1,8 +1,8 @@
 import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
 import { ProblemService } from '../../core/services/problem.service';
+import { ExecutionService } from '../../core/services/execution.service';
 import { Problem } from '../../core/models/problem.model';
 
 export interface SolvedItem {
@@ -34,61 +34,7 @@ export class SolutionLibraryComponent implements OnInit {
   selectedDifficulty: string = 'All';
 
   allProblems: Problem[] = [];
-  solvedProblems: SolvedItem[] = [
-    {
-      id: 'sol-01',
-      problemTitle: 'Two Sum Problem',
-      difficulty: 'Easy',
-      topic: 'Arrays & Hashing',
-      language: 'python',
-      code: `def twoSum(nums: list[int], target: int) -> list[int]:
-    lookup = {}
-    for index, num in enumerate(nums):
-        complement = target - num
-        if complement in lookup:
-            return [lookup[complement], index]
-        lookup[num] = index
-    return []`,
-      solvedAt: '2026-10-02 08:35 AM',
-      executionTime: 24,
-      memoryUsed: 14200
-    },
-    {
-      id: 'sol-02',
-      problemTitle: 'Valid Anagram Check',
-      difficulty: 'Easy',
-      topic: 'Strings & Maps',
-      language: 'cpp',
-      code: `#include <iostream>
-#include <string>
-#include <vector>
-
-bool isAnagram(std::string s, std::string t) {
-    if (s.length() != t.length()) return false;
-    std::vector<int> counts(26, 0);
-    for (char c : s) counts[c - 'a']++;
-    for (char c : t) {
-        if (--counts[c - 'a'] < 0) return false;
-    }
-    return true;
-}`,
-      solvedAt: '2026-10-01 07:15 PM',
-      executionTime: 12,
-      memoryUsed: 9800
-    },
-    {
-      id: 'sol-03',
-      problemTitle: 'sum of n numbers',
-      difficulty: 'Easy',
-      topic: 'Math & Loops',
-      language: 'python',
-      code: `n = int(input())
-print(n * (n + 1) // 2)`,
-      solvedAt: '2026-10-11 09:40 PM',
-      executionTime: 18,
-      memoryUsed: 12400
-    }
-  ];
+  solvedProblems: SolvedItem[] = [];
 
   activeSolvedItem: SolvedItem | null = null;
   selectedProblemForDetail: Problem | null = null;
@@ -98,8 +44,8 @@ print(n * (n + 1) // 2)`,
 
   constructor(
     private problemService: ProblemService,
-    private http: HttpClient
-  ) {}
+    private executionService: ExecutionService
+  ) { }
 
   ngOnInit(): void {
     this.loadAllProblems();
@@ -122,10 +68,9 @@ print(n * (n + 1) // 2)`,
   }
 
   loadSolvedProblems(): void {
-    // Attempt fetching real authenticated student submissions
-    this.http.get<{ success: boolean; submissions: any[] }>('http://localhost:5000/api/submissions/my').subscribe({
+    this.executionService.getMySubmissions().subscribe({
       next: (res) => {
-        if (res && res.submissions && res.submissions.length > 0) {
+        if (res && Array.isArray(res.submissions)) {
           // Deduplicate by problem: each problem should appear only ONCE in Solved Library
           const uniqueByProblem = new Map<string, any>();
           for (const s of res.submissions) {
@@ -138,17 +83,17 @@ print(n * (n + 1) // 2)`,
             }
           }
 
-          const userSolved: SolvedItem[] = Array.from(uniqueByProblem.values()).map((s: any, idx: number) => {
+          this.solvedProblems = Array.from(uniqueByProblem.values()).map((s: any, idx: number) => {
             const rawDate = s.submittedAt || s.createdAt;
             const parsedDate = rawDate ? new Date(rawDate) : null;
             const formattedDate = parsedDate && !isNaN(parsedDate.getTime())
               ? parsedDate.toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+              })
               : 'Verified Solution';
 
             return {
@@ -160,34 +105,29 @@ print(n * (n + 1) // 2)`,
               language: s.language || 'python',
               code: s.code || '# Code verified',
               solvedAt: formattedDate,
-              executionTime: s.executionTime || 20,
-              memoryUsed: s.memoryUsed || 14000
+              executionTime: s.executionTime || 0,
+              memoryUsed: s.memoryUsed || 0
             };
           });
-
-          if (userSolved.length > 0) {
-            this.solvedProblems = userSolved;
-          }
+        } else {
+          this.solvedProblems = [];
         }
       },
       error: () => {
-        // Retain verified demo solutions if unauthenticated
+        this.solvedProblems = [];
       }
     });
   }
 
   getStaffAuthorName(p: any): string {
-    if (!p) return 'Dr. Sarah Mitchell (CSE Faculty)';
+    if (!p) return 'Faculty Staff';
     if (p.createdBy && typeof p.createdBy === 'object' && p.createdBy.name) {
       return p.createdBy.name;
     }
-    if (typeof p.createdBy === 'string' && p.createdBy.trim()) {
-      if (/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
-        return 'Dr. Sarah Mitchell (CSE Faculty)';
-      }
+    if (typeof p.createdBy === 'string' && p.createdBy.trim() && !/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
       return p.createdBy;
     }
-    return 'Dr. Sarah Mitchell (CSE Faculty)';
+    return 'Faculty Staff';
   }
 
   getDifficultyOutlineClass(diff: string | undefined): string {

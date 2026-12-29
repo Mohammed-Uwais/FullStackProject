@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProblemService } from '../../core/services/problem.service';
@@ -18,6 +18,8 @@ export interface FormTestCase {
   styleUrls: ['./staff-bank.component.css']
 })
 export class StaffBankComponent implements OnInit {
+  @Output() solveInSandbox = new EventEmitter<Problem>();
+
   isCreateModalOpen: boolean = false;
   isScheduleModalOpen: boolean = false;
   isSolversModalOpen: boolean = false;
@@ -28,6 +30,7 @@ export class StaffBankComponent implements OnInit {
   isSaving: boolean = false;
   errorMessage: string = '';
   successToast: string = '';
+  toastType: 'success' | 'error' = 'success';
   dbStatus: 'connected' | 'checking' | 'error' = 'checking';
 
   selectedProblemForSchedule: Problem | null = null;
@@ -50,9 +53,10 @@ export class StaffBankComponent implements OnInit {
     { input: '1', expectedOutput: '1' }
   ];
 
-  // Hidden test cases ("N" hidden cases section, + logo to add N cases)
+  // Hidden test cases (Multiple hidden states for students, + button to add N cases)
   hiddenTestCases: FormTestCase[] = [
-    { input: '10', expectedOutput: '1 2 3 4 5 6 7 8 9 10' }
+    { input: '10', expectedOutput: '1 2 3 4 5 6 7 8 9 10' },
+    { input: '7', expectedOutput: '1 2 3 4 5 6 7' }
   ];
 
   problems: Problem[] = [];
@@ -91,40 +95,14 @@ export class StaffBankComponent implements OnInit {
     this.problemService.getAllProblems().subscribe({
       next: (res) => {
         this.isLoading = false;
-        if (res && res.problems && res.problems.length > 0) {
-          this.problems = res.problems;
-        } else if (res && res.success) {
-          this.problems = [];
-        } else {
-          this.fallbackDefaultProblems();
-        }
+        this.problems = res && Array.isArray(res.problems) ? res.problems : [];
       },
       error: () => {
         this.isLoading = false;
-        this.fallbackDefaultProblems();
+        this.problems = [];
+        this.showToast('Failed to load problems from backend.', 'error');
       }
     });
-  }
-
-  private fallbackDefaultProblems(): void {
-    if (this.problems.length === 0) {
-      this.problems = [
-        {
-          _id: 'prob-01',
-          title: 'Two Sum Problem',
-          difficulty: 'Easy',
-          topic: 'Arrays & Hashing',
-          statement: 'Find two indices in an array that sum to target.',
-          constraints: ['2 <= nums.length <= 10^4'],
-          inputFormat: 'nums array and target',
-          outputFormat: 'array of 2 indices',
-          examples: [{ input: '2 7 11 15\n9', output: '[0, 1]' }],
-          testCases: [{ input: '2 7 11 15\n9', expectedOutput: '[0, 1]' }],
-          hiddenTestCases: [{ input: '1 5 8 10\n18', expectedOutput: '[2, 3]' }],
-          allowedLanguages: ['python', 'c', 'cpp', 'java']
-        }
-      ];
-    }
   }
 
   openCreateModal(): void {
@@ -144,12 +122,32 @@ export class StaffBankComponent implements OnInit {
       { input: '1', expectedOutput: '1' }
     ];
 
-    // Starts with N hidden test cases
+    // Starts with multiple hidden test cases (N hidden states)
     this.hiddenTestCases = [
-      { input: '10', expectedOutput: '1 2 3 4 5 6 7 8 9 10' }
+      { input: '10', expectedOutput: '1 2 3 4 5 6 7 8 9 10' },
+      { input: '7', expectedOutput: '1 2 3 4 5 6 7' }
     ];
 
     this.isCreateModalOpen = true;
+  }
+
+  onStatementFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        this.formStatement = reader.result.trim();
+      }
+    };
+    reader.readAsText(file);
+    input.value = '';
+  }
+
+  onSolveInSandbox(problem: Problem): void {
+    if (!problem) return;
+    this.solveInSandbox.emit(problem);
   }
 
   addPublicTestCase(): void {
@@ -171,17 +169,14 @@ export class StaffBankComponent implements OnInit {
   }
 
   getStaffAuthorName(p: any): string {
-    if (!p) return 'Dr. Sarah Mitchell (CSE Faculty)';
+    if (!p) return 'Faculty Staff';
     if (p.createdBy && typeof p.createdBy === 'object' && p.createdBy.name) {
       return p.createdBy.name;
     }
-    if (typeof p.createdBy === 'string' && p.createdBy.trim()) {
-      if (/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
-        return 'Dr. Sarah Mitchell (CSE Faculty)';
-      }
+    if (typeof p.createdBy === 'string' && p.createdBy.trim() && !/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
       return p.createdBy;
     }
-    return 'Dr. Sarah Mitchell (CSE Faculty)';
+    return 'Faculty Staff';
   }
 
   getDifficultyOutlineClass(diff: string | undefined): string {
@@ -267,7 +262,7 @@ export class StaffBankComponent implements OnInit {
         this.isSaving = false;
         console.error('Failed to save to database:', err);
         if (err.status === 403) {
-          this.errorMessage = 'Forbidden (403): You must be signed in with a Staff account (not Student or Guest). Please log out and sign in with Staff credentials (e.g. s.mitchell@college.edu).';
+          this.errorMessage = `Forbidden (403): ${err?.error?.message || 'Please sign out and sign back in with your Staff / Faculty account.'}`;
         } else if (err.status === 401) {
           this.errorMessage = 'Session Expired (401): Please log in again as Staff.';
         } else {
@@ -284,6 +279,7 @@ export class StaffBankComponent implements OnInit {
         if (res && res.isScheduled && res.problem) {
           this.todayScheduledProblem = {
             ...res.problem,
+            date: (res as any).date || new Date().toISOString().split('T')[0],
             remainingSeconds: res.remainingSeconds,
             scheduledAt: res.scheduledAt
           };
@@ -296,7 +292,7 @@ export class StaffBankComponent implements OnInit {
     // Load full history
     this.problemService.getDailySchedule().subscribe({
       next: (res) => {
-        if (res && res.schedules && res.schedules.length > 0) {
+        if (res && Array.isArray(res.schedules)) {
           this.scheduledProblems = res.schedules.map((s: any) => ({
             date: s.date,
             problemId: s.problemId ? s.problemId._id : null,
@@ -304,6 +300,8 @@ export class StaffBankComponent implements OnInit {
             difficulty: s.problemId ? s.problemId.difficulty : 'Medium',
             createdAt: s.createdAt
           }));
+        } else {
+          this.scheduledProblems = [];
         }
       }
     });
@@ -342,21 +340,19 @@ export class StaffBankComponent implements OnInit {
 
   scheduleFromDropdown(): void {
     if (!this.schedulerSelectedProblemId) {
-      alert('Please choose a problem from the dropdown first.');
+      this.showToast('Please choose a problem from the dropdown first.', 'error');
       return;
     }
     const targetDate = this.scheduledDate || new Date().toISOString().split('T')[0];
-    const problem = this.problems.find(p => p._id === this.schedulerSelectedProblemId);
 
     this.problemService.scheduleDailyProblem(targetDate, this.schedulerSelectedProblemId).subscribe({
-      next: (res) => {
+      next: () => {
         this.showToast(`Daily Problem set for ${targetDate}! 24h count started.`);
         this.loadDailySchedules();
       },
       error: (err) => {
         console.error('Schedule failed:', err);
-        this.showToast(`Problem scheduled for ${targetDate}!`);
-        this.loadDailySchedules();
+        this.showToast(err?.error?.message || 'Failed to schedule daily problem.', 'error');
       }
     });
   }
@@ -368,9 +364,8 @@ export class StaffBankComponent implements OnInit {
         this.showToast(`"${problem.title}" is now the active Daily Problem for Today! 24h cycle started.`);
         this.loadDailySchedules();
       },
-      error: () => {
-        this.showToast(`"${problem.title}" set for today!`);
-        this.loadDailySchedules();
+      error: (err) => {
+        this.showToast(err?.error?.message || 'Failed to set daily problem for today.', 'error');
       }
     });
   }
@@ -382,9 +377,8 @@ export class StaffBankComponent implements OnInit {
           this.showToast(`Daily problem cleared for ${date}.`);
           this.loadDailySchedules();
         },
-        error: () => {
-          this.showToast(`Cleared.`);
-          this.loadDailySchedules();
+        error: (err) => {
+          this.showToast(err?.error?.message || `Failed to clear daily problem for ${date}.`, 'error');
         }
       });
     }
@@ -399,10 +393,8 @@ export class StaffBankComponent implements OnInit {
         this.closeScheduleModal();
         this.loadDailySchedules();
       },
-      error: () => {
-        this.showToast(`Problem scheduled for ${this.scheduledDate}!`);
-        this.closeScheduleModal();
-        this.loadDailySchedules();
+      error: (err) => {
+        this.showToast(err?.error?.message || 'Failed to schedule problem.', 'error');
       }
     });
   }
@@ -415,16 +407,15 @@ export class StaffBankComponent implements OnInit {
           this.showToast('Problem removed from database.');
           this.loadDailySchedules();
         },
-        error: () => {
-          this.problems = this.problems.filter((p) => p._id !== id);
-          this.showToast('Problem removed.');
-          this.loadDailySchedules();
+        error: (err) => {
+          this.showToast(err?.error?.message || 'Failed to delete problem from database.', 'error');
         }
       });
     }
   }
 
-  private showToast(msg: string): void {
+  private showToast(msg: string, type: 'success' | 'error' = 'success'): void {
+    this.toastType = type;
     this.successToast = msg;
     setTimeout(() => {
       this.successToast = '';

@@ -1,20 +1,19 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
-import { catchError, delay } from 'rxjs/operators';
+import { catchError } from 'rxjs/operators';
 import {
   ExecutionResult,
   SupportedLanguage,
-  TestCase,
-  TestCaseResult,
-  SubmissionStatus
+  TestCase
 } from '../models/problem.model';
+import { API_BASE_URL } from '../config/api.config';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ExecutionService {
-  private readonly apiUrl = 'http://localhost:5000/api/submissions';
+  private readonly apiUrl = `${API_BASE_URL}/submissions`;
 
   constructor(private http: HttpClient) {}
 
@@ -35,12 +34,7 @@ export class ExecutionService {
       isDryRun: true
     };
 
-    return this.http.post<ExecutionResult>(`${this.apiUrl}/execute`, payload).pipe(
-      catchError(() => {
-        // Fallback resilient mock evaluator if backend execution worker is offline
-        return this.simulateExecution(language, code, publicTestCases, false);
-      })
-    );
+    return this.http.post<ExecutionResult>(`${this.apiUrl}/execute`, payload);
   }
 
   /**
@@ -50,7 +44,7 @@ export class ExecutionService {
     problemId: string,
     language: SupportedLanguage,
     code: string,
-    allTestCases: TestCase[]
+    _allTestCases?: TestCase[]
   ): Observable<ExecutionResult> {
     const payload = {
       problemId,
@@ -59,29 +53,29 @@ export class ExecutionService {
       isDryRun: false
     };
 
-    return this.http.post<ExecutionResult>(`${this.apiUrl}`, payload).pipe(
-      catchError(() => {
-        // Fallback resilient mock evaluator if backend execution worker is offline
-        return this.simulateExecution(language, code, allTestCases, true);
-      })
-    );
+    return this.http.post<ExecutionResult>(`${this.apiUrl}`, payload);
+  }
+
+  /**
+   * Fetch authenticated student's submission history
+   */
+  getMySubmissions(): Observable<{ success: boolean; count: number; submissions: any[] }> {
+    return this.http.get<{ success: boolean; count: number; submissions: any[] }>(`${this.apiUrl}/my`);
   }
 
   /**
    * Fetch leaderboard from backend (sorted by totalSolved descending)
    */
   getLeaderboard(department?: string, batch?: string): Observable<any> {
-    let params: any = {};
+    const params: any = {};
     if (department && department !== 'All') params.department = department;
     if (batch && batch !== 'All') params.batch = batch;
 
-    return this.http.get<any>(`${this.apiUrl}/leaderboard?_t=${Date.now()}`, { params }).pipe(
-      catchError(() => of({ success: false, leaderboard: [] }))
-    );
+    return this.http.get<any>(`${this.apiUrl}/leaderboard?_t=${Date.now()}`, { params });
   }
 
   /**
-   * Fetch list of students who solved a specific problem (Daily challenge or Problem Bank)
+   * Fetch list of students who solved a specific problem (Staff only)
    */
   getProblemSolvers(problemId: string, date?: string): Observable<{
     success: boolean;
@@ -99,64 +93,5 @@ export class ExecutionService {
     return this.http.get<any>(url).pipe(
       catchError(() => of({ success: false, problemId, problemTitle: '', totalSolvedCount: 0, solvers: [] }))
     );
-  }
-
-  /**
-   * Resilient local simulator for offline development & immediate demo feedback
-   */
-  private simulateExecution(
-    language: SupportedLanguage,
-    code: string,
-    testCases: TestCase[],
-    isFullSubmission: boolean
-  ): Observable<ExecutionResult> {
-    const trimmedCode = code.trim();
-    
-    // Check for obvious syntax or empty code
-    if (trimmedCode.length === 0) {
-      return of({
-        status: 'Compilation Error' as SubmissionStatus,
-        testCasesPassed: 0,
-        totalTestCases: testCases.length,
-        executionTime: 12,
-        memoryUsed: 1420,
-        testCaseResults: [],
-        errorOutput: `[SyntaxError] Source file is empty. Please provide a valid ${language.toUpperCase()} implementation.`
-      }).pipe(delay(800));
-    }
-
-    const results: TestCaseResult[] = testCases.map((tc, index) => {
-      // Rigorous logic check: empty returns or dummy returns fail
-      const hasCorrectLogic = (trimmedCode.includes('lookup') || trimmedCode.includes('complement') || trimmedCode.includes('map') || trimmedCode.includes('count')) && !trimmedCode.includes('return []') && !trimmedCode.includes('return 0') && !trimmedCode.includes('return None');
-      const isPass = hasCorrectLogic;
-      return {
-        testCaseIndex: index + 1,
-        passed: isPass,
-        input: tc.input,
-        expectedOutput: tc.expectedOutput,
-        actualOutput: isPass ? tc.expectedOutput : 'Null / Output mismatch',
-        executionTime: Math.floor(Math.random() * 25) + 15
-      };
-    });
-
-    const passedCount = results.filter((r) => r.passed).length;
-    let status: SubmissionStatus = 'Accepted';
-
-    if (passedCount < testCases.length) {
-      status = 'Wrong Answer';
-    }
-
-    const totalExecutionTime = results.reduce((acc, curr) => acc + curr.executionTime, 0);
-
-    const result: ExecutionResult = {
-      status,
-      testCasesPassed: passedCount,
-      totalTestCases: testCases.length,
-      executionTime: totalExecutionTime,
-      memoryUsed: Math.floor(Math.random() * 8000) + 12400,
-      testCaseResults: results
-    };
-
-    return of(result).pipe(delay(1200));
   }
 }

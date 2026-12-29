@@ -25,7 +25,7 @@ const StudentSchema = new mongoose.Schema(
     },
     batch: {
       type: String,
-      required: [true, 'Batch year is required (e.g., 2022-2026)'],
+      default: '',
       trim: true,
       index: true
     },
@@ -43,6 +43,10 @@ const StudentSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: [0, 'Total solved count cannot be negative']
+    },
+    lastSolvedDate: {
+      type: String,
+      default: null
     }
   },
   {

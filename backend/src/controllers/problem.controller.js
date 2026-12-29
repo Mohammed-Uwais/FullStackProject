@@ -1,4 +1,9 @@
-const { Problem, DailyProblem, User } = require('../models');
+const mongoose = require('mongoose');
+const { Problem, DailyProblem } = require('../models');
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
+const VALID_LANGUAGES = ['python', 'c', 'cpp', 'java'];
 
 /**
  * Create a new Problem in the Problem Bank (Staff only)
@@ -28,25 +33,39 @@ const createProblem = async (req, res) => {
     }
 
     // Sanitize test cases
-    let finalTestCases = Array.isArray(testCases) && testCases.length > 0 
-      ? testCases.filter(tc => tc && tc.input !== undefined && tc.expectedOutput !== undefined)
+    const finalTestCases = Array.isArray(testCases)
+      ? testCases
+          .filter(tc => tc && tc.input !== undefined && tc.expectedOutput !== undefined && String(tc.input).trim() !== '' && String(tc.expectedOutput).trim() !== '')
+          .map(tc => ({
+            input: String(tc.input).trim(),
+            expectedOutput: String(tc.expectedOutput).trim(),
+            isHidden: false
+          }))
       : [];
 
     if (finalTestCases.length === 0) {
-      finalTestCases = [{ input: '5', expectedOutput: '1 2 3 4 5', isHidden: false }];
+      return res.status(400).json({
+        success: false,
+        message: 'At least one valid public test case (input and expectedOutput) is required.'
+      });
     }
 
     // Sanitize hidden test cases
-    let finalHiddenTestCases = Array.isArray(hiddenTestCases) && hiddenTestCases.length > 0
-      ? hiddenTestCases.filter(tc => tc && tc.input !== undefined && tc.expectedOutput !== undefined)
+    const finalHiddenTestCases = Array.isArray(hiddenTestCases)
+      ? hiddenTestCases
+          .filter(tc => tc && tc.input !== undefined && tc.expectedOutput !== undefined && String(tc.input).trim() !== '' && String(tc.expectedOutput).trim() !== '')
+          .map(tc => ({
+            input: String(tc.input).trim(),
+            expectedOutput: String(tc.expectedOutput).trim()
+          }))
       : [];
 
     // Auto-generate examples from public test cases if not explicitly provided
     let finalExamples = Array.isArray(examples) && examples.length > 0 ? examples : [];
     if (finalExamples.length === 0 && finalTestCases.length > 0) {
       finalExamples = finalTestCases.slice(0, 2).map((tc, idx) => ({
-        input: String(tc.input).trim(),
-        output: String(tc.expectedOutput).trim(),
+        input: tc.input,
+        output: tc.expectedOutput,
         explanation: `Sample evaluation case ${idx + 1}`
       }));
     }
@@ -54,29 +73,22 @@ const createProblem = async (req, res) => {
     // Normalize constraints
     let finalConstraints = [];
     if (Array.isArray(constraints) && constraints.length > 0) {
-      finalConstraints = constraints;
+      finalConstraints = constraints.map(c => String(c).trim()).filter(Boolean);
     } else if (typeof constraints === 'string' && constraints.trim()) {
       finalConstraints = constraints.split('\n').map(c => c.trim()).filter(Boolean);
     } else {
       finalConstraints = ['1 <= n <= 10^5'];
     }
 
-    // Resolve creator ID: if req.user exists, use it. Otherwise, fallback to an active staff user
-    let creatorId = req.user ? req.user._id : null;
-    if (!creatorId) {
-      const defaultStaff = await User.findOne({ role: 'staff' });
-      if (defaultStaff) {
-        creatorId = defaultStaff._id;
-      } else {
-        const anyUser = await User.findOne();
-        if (anyUser) creatorId = anyUser._id;
-      }
-    }
+    const finalDifficulty = VALID_DIFFICULTIES.includes(difficulty) ? difficulty : 'Medium';
+    const finalLanguages = Array.isArray(allowedLanguages) && allowedLanguages.length > 0
+      ? allowedLanguages.filter(l => VALID_LANGUAGES.includes(l))
+      : VALID_LANGUAGES;
 
     const problem = new Problem({
       title: title.trim(),
       statement: statement.trim(),
-      difficulty: difficulty || 'Medium',
+      difficulty: finalDifficulty,
       topic: (topic && topic.trim()) ? topic.trim() : 'General Algorithms',
       constraints: finalConstraints,
       inputFormat: (inputFormat && inputFormat.trim()) ? inputFormat.trim() : 'Standard Input parameters',
@@ -84,11 +96,12 @@ const createProblem = async (req, res) => {
       examples: finalExamples,
       testCases: finalTestCases,
       hiddenTestCases: finalHiddenTestCases,
-      allowedLanguages: allowedLanguages || ['python', 'c', 'cpp', 'java'],
-      createdBy: creatorId
+      allowedLanguages: finalLanguages.length > 0 ? finalLanguages : VALID_LANGUAGES,
+      createdBy: req.user._id
     });
 
     const savedProblem = await problem.save();
+    await savedProblem.populate('createdBy', 'name email role');
     console.log(`[Problem Controller] New Problem created in MongoDB: "${savedProblem.title}" (ID: ${savedProblem._id})`);
 
     return res.status(201).json({
@@ -148,6 +161,13 @@ const getAllProblems = async (req, res) => {
  */
 const getProblemById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid problem ID format.'
+      });
+    }
+
     const isStaff = req.user && req.user.role === 'staff';
     const projection = isStaff ? {} : { hiddenTestCases: 0 };
 
@@ -188,6 +208,20 @@ const scheduleDailyProblem = async (req, res) => {
       });
     }
 
+    if (!DATE_REGEX.test(date)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date must match YYYY-MM-DD format.'
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(problemId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid problemId format.'
+      });
+    }
+
     const problem = await Problem.findById(problemId);
     if (!problem) {
       return res.status(404).json({
@@ -196,24 +230,13 @@ const scheduleDailyProblem = async (req, res) => {
       });
     }
 
-    // Resolve publisher ID safely
-    let publishedById = req.user ? req.user._id : null;
-    if (!publishedById) {
-      const defaultStaff = await User.findOne({ role: 'staff' });
-      if (defaultStaff) publishedById = defaultStaff._id;
-      else {
-        const anyUser = await User.findOne();
-        if (anyUser) publishedById = anyUser._id;
-      }
-    }
-
-    // Upsert calendar binding
+    // Upsert calendar binding using authenticated staff user
     const daily = await DailyProblem.findOneAndUpdate(
       { date },
       {
         date,
         problemId: problem._id,
-        publishedBy: publishedById,
+        publishedBy: req.user._id,
         createdAt: new Date()
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -330,8 +353,13 @@ const getTodayProblem = async (req, res) => {
  */
 const getDailySchedule = async (req, res) => {
   try {
+    const isStaff = req.user && req.user.role === 'staff';
     const list = await DailyProblem.find()
-      .populate('problemId')
+      .populate({
+        path: 'problemId',
+        select: isStaff ? undefined : '-hiddenTestCases',
+        populate: { path: 'createdBy', select: 'name email role' }
+      })
       .populate('publishedBy', 'name email')
       .sort({ date: -1 });
 
@@ -356,7 +384,19 @@ const getDailySchedule = async (req, res) => {
 const clearDailyProblem = async (req, res) => {
   try {
     const { date } = req.params;
-    await DailyProblem.findOneAndDelete({ date });
+    if (!DATE_REGEX.test(date)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date must match YYYY-MM-DD format.'
+      });
+    }
+    const deleted = await DailyProblem.findOneAndDelete({ date });
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: `No scheduled daily problem found for ${date}.`
+      });
+    }
     return res.status(200).json({
       success: true,
       message: `Daily problem for ${date} removed.`
@@ -376,6 +416,13 @@ const clearDailyProblem = async (req, res) => {
  */
 const deleteProblem = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid problem ID format.'
+      });
+    }
+
     const problem = await Problem.findByIdAndDelete(req.params.id);
     if (!problem) {
       return res.status(404).json({

@@ -10,18 +10,18 @@ const {
   clearDailyProblem,
   deleteProblem
 } = require('../controllers/problem.controller');
-const { optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken, optionalAuth, requireRole } = require('../middleware/auth.middleware');
 
 // Public / Authenticated read routes
 router.get('/daily/today', optionalAuth, getTodayProblem);
 router.get('/daily/schedule', optionalAuth, getDailySchedule);
-router.delete('/daily/:date', optionalAuth, clearDailyProblem);
 router.get('/', optionalAuth, getAllProblems);
 router.get('/:id', optionalAuth, getProblemById);
 
-// Resilient Problem Management Routes (Allows staff, test student, and fallback)
-router.post('/', optionalAuth, createProblem);
-router.post('/schedule', optionalAuth, scheduleDailyProblem);
-router.delete('/:id', optionalAuth, deleteProblem);
+// Staff-only Problem Management Routes
+router.post('/', authenticateToken, requireRole('staff'), createProblem);
+router.post('/schedule', authenticateToken, requireRole('staff'), scheduleDailyProblem);
+router.delete('/daily/:date', authenticateToken, requireRole('staff'), clearDailyProblem);
+router.delete('/:id', authenticateToken, requireRole('staff'), deleteProblem);
 
 module.exports = router;

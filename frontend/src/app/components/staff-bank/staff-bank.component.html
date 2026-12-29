@@ -1,7 +1,11 @@
 <div class="staff-bank-container">
   <!-- Toast Notification -->
-  <div class="toast-notification neu-card-convex" *ngIf="successToast">
-    <span>✅</span> {{ successToast }}
+  <div
+    class="toast-notification neu-card-convex"
+    *ngIf="successToast"
+    [style.color]="toastType === 'error' ? '#991b1b' : '#065f46'"
+  >
+    <span>{{ toastType === 'error' ? '⚠️' : '✅' }}</span> {{ successToast }}
   </div>
 
   <!-- Staff Header -->
@@ -69,6 +73,9 @@
             <button type="button" class="neu-btn neu-btn-sm" (click)="openScheduleModal(p)">
               📅 Schedule Date
             </button>
+            <button type="button" class="neu-btn neu-btn-sm" (click)="onSolveInSandbox(p)" title="Test & solve this problem in Faculty Sandbox (not counted on leaderboard)">
+              🧪 Solve in Sandbox
+            </button>
             <button type="button" class="neu-btn neu-btn-sm" (click)="viewSolvers(p._id, p.title)">
               👥 Solvers
             </button>
@@ -109,10 +116,10 @@
               {{ todayScheduledProblem.difficulty }}
             </span>
             <span class="neu-chip">{{ todayScheduledProblem.topic }}</span>
-            <button type="button" class="neu-btn neu-btn-sm neu-btn-primary" (click)="viewSolvers(todayScheduledProblem._id, todayScheduledProblem.title, scheduledDate)">
+            <button type="button" class="neu-btn neu-btn-sm neu-btn-primary" (click)="viewSolvers(todayScheduledProblem._id, todayScheduledProblem.title, todayScheduledProblem.date)">
               👥 View Solved Students
             </button>
-            <button type="button" class="neu-btn neu-btn-sm text-danger" (click)="clearSchedule(scheduledDate)" style="margin-left: auto;">
+            <button type="button" class="neu-btn neu-btn-sm text-danger" (click)="clearSchedule(todayScheduledProblem.date)" style="margin-left: auto;">
               ✕ Clear Today
             </button>
           </div>
@@ -245,13 +252,19 @@
         </div>
 
         <div class="neu-input-group">
-          <label class="neu-label">Problem Statement *</label>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <label class="neu-label" style="margin: 0;">Problem Statement *</label>
+            <label class="neu-btn neu-btn-sm" style="cursor: pointer; font-size: 0.76rem; padding: 0.25rem 0.65rem; margin: 0;">
+              📄 Upload Statement (.txt / .md)
+              <input type="file" accept=".txt,.md" (change)="onStatementFileSelected($event)" style="display: none;" />
+            </label>
+          </div>
           <textarea
             class="neu-textarea"
             rows="3"
             [(ngModel)]="formStatement"
             name="statement"
-            placeholder="Write clear instructions for students..."
+            placeholder="Write clear instructions for students or upload a .txt / .md file..."
             required
           ></textarea>
         </div>
@@ -351,9 +364,9 @@
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem;">
             <div>
               <h4 style="font-size: 0.95rem; font-weight: 800; color: #d97706; margin: 0;">
-                🔒 Hidden Assessment Test Cases ("N" Section)
+                🔒 Hidden Test Cases (Multiple Hidden States for Students)
               </h4>
-              <span style="font-size: 0.78rem; color: var(--neu-text-muted);">Strictly evaluated upon submit to grade solutions</span>
+              <span style="font-size: 0.78rem; color: var(--neu-text-muted);">Evaluated secretly upon student submit — add as many hidden states as needed</span>
             </div>
             <button
               type="button"
@@ -512,7 +525,7 @@
                   {{ s.name }}
                 </div>
                 <div style="font-size: 0.8rem; color: var(--neu-text-muted);">
-                  Roll: <strong style="color: var(--neu-text-secondary);">{{ s.rollNumber }}</strong> • {{ s.department }} ({{ s.batch }})
+                  Roll: <strong style="color: var(--neu-text-secondary);">{{ s.rollNumber }}</strong> • {{ s.department }}
                 </div>
               </div>
             </div>

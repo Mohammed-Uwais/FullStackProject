@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Output } from '@angular/core';
+import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/services/auth.service';
@@ -12,25 +12,25 @@ import { UserRole } from '../../core/models/auth.model';
   styleUrls: ['./landing-auth.component.css']
 })
 export class LandingAuthComponent {
-  @Output() openGuestPractice = new EventEmitter<void>();
-
   // Auth State
-  authMode: 'login' | 'register' = 'login';
+  authMode: 'login' | 'register' | 'forgot' | 'reset' = 'login';
   selectedRole: UserRole = 'student';
 
   // Form Fields
   name: string = '';
   email: string = '';
   password: string = '';
+  resetOtp: string = '';
+  newPassword: string = '';
+  confirmNewPassword: string = '';
   
   // Student Specific
   rollNumber: string = '';
-  department: string = 'Computer Science & Engineering';
-  batch: string = '2022-2026';
+  department: string = 'Artificial Intelligence & Data Science';
 
   // Staff Specific
   employeeId: string = '';
-  staffDepartment: string = 'Computer Science & Engineering';
+  staffDepartment: string = 'Artificial Intelligence & Data Science';
   designation: string = 'Assistant Professor';
 
   // UI State
@@ -39,14 +39,13 @@ export class LandingAuthComponent {
   successMessage: string = '';
 
   departments: string[] = [
-    'Computer Science & Engineering',
-    'Information Technology',
     'Artificial Intelligence & Data Science',
+    'Computer Science Engineering',
+    'Electrical & Electronics Engineering',
     'Electronics & Communication Engineering',
+    'Information Technology',
     'Mechanical Engineering'
   ];
-
-  batches: string[] = ['2021-2025', '2022-2026', '2023-2027', '2024-2028'];
 
   designations: string[] = [
     'Assistant Professor',
@@ -63,13 +62,96 @@ export class LandingAuthComponent {
     this.successMessage = '';
   }
 
-  switchMode(mode: 'login' | 'register'): void {
+  switchMode(mode: 'login' | 'register' | 'forgot' | 'reset'): void {
     this.authMode = mode;
     this.errorMessage = '';
     this.successMessage = '';
+    if (mode === 'login' || mode === 'register') {
+      this.resetOtp = '';
+      this.newPassword = '';
+      this.confirmNewPassword = '';
+    }
+  }
+
+  requestResetCode(): void {
+    this.errorMessage = '';
+    this.successMessage = '';
+
+    if (!this.email || !this.email.trim()) {
+      this.errorMessage = 'Please enter your registered email address.';
+      return;
+    }
+
+    this.isLoading = true;
+    this.authService.forgotPassword({
+      email: this.email.trim(),
+      role: this.selectedRole
+    }).subscribe({
+      next: (res) => {
+        this.isLoading = false;
+        this.successMessage = res.message || 'A 6-digit verification code has been sent to your email.';
+        this.authMode = 'reset';
+      },
+      error: (err) => {
+        this.isLoading = false;
+        this.errorMessage = err?.error?.message || 'Failed to generate reset code. Please check your email.';
+      }
+    });
+  }
+
+  submitPasswordReset(): void {
+    this.errorMessage = '';
+    this.successMessage = '';
+
+    if (!this.email || !this.email.trim()) {
+      this.errorMessage = 'Registered email address is required.';
+      return;
+    }
+    if (!this.resetOtp || !/^\d{6}$/.test(this.resetOtp.trim())) {
+      this.errorMessage = 'Please enter the 6-digit verification code.';
+      return;
+    }
+    if (!this.newPassword || this.newPassword.length < 6) {
+      this.errorMessage = 'New password must be at least 6 characters long.';
+      return;
+    }
+    if (this.newPassword !== this.confirmNewPassword) {
+      this.errorMessage = 'Passwords do not match.';
+      return;
+    }
+
+    this.isLoading = true;
+    this.authService.resetPassword({
+      email: this.email.trim(),
+      otp: this.resetOtp.trim(),
+      newPassword: this.newPassword
+    }).subscribe({
+      next: (res) => {
+        this.isLoading = false;
+        this.password = '';
+        this.resetOtp = '';
+        this.newPassword = '';
+        this.confirmNewPassword = '';
+        this.authMode = 'login';
+        this.successMessage = res.message || 'Password reset successfully. Please sign in with your new password.';
+      },
+      error: (err) => {
+        this.isLoading = false;
+        this.errorMessage = err?.error?.message || 'Failed to reset password. Please check the code and try again.';
+      }
+    });
   }
 
   onSubmit(): void {
+    if (this.authMode === 'forgot') {
+      this.requestResetCode();
+      return;
+    }
+    if (this.authMode === 'reset') {
+      this.submitPasswordReset();
+      return;
+    }
+
     this.errorMessage = '';
     this.successMessage = '';
 
@@ -110,8 +192,7 @@ export class LandingAuthComponent {
           email: this.email.trim(),
           password: this.password,
           rollNumber: studentRoll,
-          department: this.department,
-          batch: this.batch
+          department: this.department
         }).subscribe({
           next: () => {
             this.isLoading = false;

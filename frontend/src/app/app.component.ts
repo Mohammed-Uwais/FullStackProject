@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AuthService } from './core/services/auth.service';
+import { ProblemService } from './core/services/problem.service';
 import { User, StudentProfile, StaffProfile } from './core/models/auth.model';
 import { LandingAuthComponent } from './components/landing-auth/landing-auth.component';
 import { CodeEditorComponent } from './components/code-editor/code-editor.component';
@@ -9,6 +10,7 @@ import { SolutionLibraryComponent } from './components/solution-library/solution
 import { StaffBankComponent } from './components/staff-bank/staff-bank.component';
 
 type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
+type EditorMode = 'daily' | 'practice' | 'sandbox';
 
 @Component({
   selector: 'app-root',
@@ -23,20 +25,22 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
   ],
   template: `
     <!-- Case 1: Pre-login Landing Page & Auth Portal -->
-    <app-landing-auth
-      *ngIf="!currentUser && !isGuestMode"
-      (openGuestPractice)="enableGuestPractice()"
-    ></app-landing-auth>
+    <app-landing-auth *ngIf="!currentUser"></app-landing-auth>
 
-    <!-- Case 2: Authenticated Workspace (Or Guest Playground) -->
-    <div class="workspace-wrapper" *ngIf="currentUser || isGuestMode">
+    <!-- Case 2: Authenticated Workspace -->
+    <div
+      class="workspace-wrapper"
+      *ngIf="currentUser"
+      [class.staff-theme]="currentUser.role === 'staff'"
+      [class.student-theme]="currentUser.role === 'student'"
+    >
       <!-- Neumorphic Workspace Top Navigation -->
       <header class="workspace-header">
-        <nav class="neu-navbar neu-card">
+        <nav class="neu-navbar neu-card" [class.navbar-staff]="currentUser.role === 'staff'">
           <!-- Left: Brand Identity -->
           <div class="nav-left">
-            <div class="brand-box" (click)="returnToLanding()">
-              <div class="brand-logo-icon">
+            <div class="brand-box">
+              <div class="brand-logo-icon" [class.logo-staff]="currentUser.role === 'staff'">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                   <polyline points="16 18 22 12 16 6"></polyline>
                   <polyline points="8 6 2 12 8 18"></polyline>
@@ -44,21 +48,29 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
               </div>
               <div class="brand-text">
                 <span class="brand-name">College DailyCoding</span>
-                <span class="portal-tag">
-                  {{ isGuestMode ? 'Guest Sandbox Playground' : (currentUser?.role === 'staff' ? 'Staff Faculty Portal' : 'Student Practice Portal') }}
+                <span class="portal-tag" [class.portal-tag-staff]="currentUser.role === 'staff'">
+                  {{ currentUser.role === 'staff' ? 'Faculty / Staff Portal' : 'Student Learning Portal' }}
                 </span>
               </div>
             </div>
 
             <!-- Workspace Tabs Navigation -->
             <div class="tabs-group neu-card-inset">
-              <!-- Student Tabs -->
-              <ng-container *ngIf="!currentUser || currentUser.role === 'student'">
+              <!-- Student Interface: EXACTLY 3 Buttons -->
+              <ng-container *ngIf="currentUser.role === 'student'">
                 <button
                   type="button"
                   class="tab-btn"
-                  [class.active]="activeTab === 'editor'"
-                  (click)="activeTab = 'editor'"
+                  [class.active]="activeTab === 'library' || (activeTab === 'editor' && editorMode === 'practice')"
+                  (click)="openStudentProblemBank()"
+                >
+                  <span>📚</span> Problem Bank Scheduler
+                </button>
+                <button
+                  type="button"
+                  class="tab-btn"
+                  [class.active]="activeTab === 'editor' && editorMode === 'daily'"
+                  (click)="openDailyProblem()"
                 >
                   <span>💻</span> Daily Problem
                 </button>
@@ -68,34 +80,25 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
                   [class.active]="activeTab === 'leaderboard'"
                   (click)="activeTab = 'leaderboard'"
                 >
-                  <span>🏆</span> Leaderboard
-                </button>
-                <button
-                  type="button"
-                  class="tab-btn"
-                  [class.active]="activeTab === 'library'"
-                  (click)="activeTab = 'library'"
-                  *ngIf="currentUser"
-                >
-                  <span>📚</span> Problems & Solutions Library
+                  <span>🏆</span> College Leaderboard
                 </button>
               </ng-container>
 
-              <!-- Staff Tabs -->
-              <ng-container *ngIf="currentUser?.role === 'staff'">
+              <!-- Faculty / Staff Interface -->
+              <ng-container *ngIf="currentUser.role === 'staff'">
                 <button
                   type="button"
                   class="tab-btn"
                   [class.active]="activeTab === 'staff-bank'"
                   (click)="activeTab = 'staff-bank'"
                 >
-                  <span>📁</span> Problem Bank & Scheduler
+                  <span>📁</span> Problem Bank & Daily Scheduler
                 </button>
                 <button
                   type="button"
                   class="tab-btn"
                   [class.active]="activeTab === 'editor'"
-                  (click)="activeTab = 'editor'"
+                  (click)="openStaffSandbox()"
                 >
                   <span>💻</span> Code Runner Sandbox
                 </button>
@@ -135,25 +138,19 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
               </div>
             </div>
 
-            <!-- Guest Mode Badge -->
-            <div class="guest-indicator neu-card-flat" *ngIf="isGuestMode && !currentUser">
-              <span class="guest-dot"></span>
-              <span>Guest Session</span>
-            </div>
-
-            <!-- Sign Out / Exit Guest Mode -->
+            <!-- Sign Out -->
             <button
               type="button"
               class="neu-btn neu-btn-sm"
               (click)="onSignOut()"
-              [title]="currentUser ? 'Sign out of your session' : 'Return to landing page'"
+              title="Sign out of your session"
             >
               <svg class="logout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                 <polyline points="16 17 21 12 16 7"></polyline>
                 <line x1="21" y1="12" x2="9" y2="12"></line>
               </svg>
-              {{ currentUser ? 'Sign Out' : 'Exit Playground' }}
+              Sign Out
             </button>
           </div>
         </nav>
@@ -163,7 +160,10 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
       <main class="workspace-body">
         <!-- Tab 1: Monaco Code Editor & Test Case Runner -->
         <div class="tab-pane" *ngIf="activeTab === 'editor'">
-          <app-code-editor></app-code-editor>
+          <app-code-editor
+            [viewMode]="editorMode"
+            (openProblemBank)="openStudentProblemBank()"
+          ></app-code-editor>
         </div>
 
         <!-- Tab 2: College Leaderboard Engine -->
@@ -171,14 +171,14 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
           <app-leaderboard></app-leaderboard>
         </div>
 
-        <!-- Tab 3: Personal Solution Library -->
+        <!-- Tab 3: Student Problem Bank Scheduler & Personal Archive -->
         <div class="tab-pane" *ngIf="activeTab === 'library'">
           <app-solution-library (solveProblem)="onSolveProblem($event)"></app-solution-library>
         </div>
 
-        <!-- Tab 4: Staff Problem Bank & Scheduler -->
+        <!-- Tab 4: Faculty Problem Bank & Daily Scheduler -->
         <div class="tab-pane" *ngIf="activeTab === 'staff-bank'">
-          <app-staff-bank></app-staff-bank>
+          <app-staff-bank (solveInSandbox)="onSolveInSandbox($event)"></app-staff-bank>
         </div>
       </main>
     </div>
@@ -230,6 +230,20 @@ type WorkspaceTab = 'editor' | 'leaderboard' | 'library' | 'staff-bank';
       justify-content: center;
       color: #ffffff;
       box-shadow: 4px 4px 10px rgba(79, 70, 229, 0.4), -4px -4px 10px #ffffff;
+    }
+
+    .brand-logo-icon.logo-staff {
+      background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%);
+      box-shadow: 4px 4px 10px rgba(124, 58, 237, 0.35), -4px -4px 10px #ffffff;
+    }
+
+    .navbar-staff {
+      border: 1.5px solid rgba(124, 58, 237, 0.3);
+    }
+
+    .portal-tag-staff {
+      color: #7c3aed;
+      font-weight: 700;
     }
 
     .brand-logo-icon svg {
@@ -378,23 +392,33 @@ export class AppComponent implements OnInit {
   studentProfile: StudentProfile | null = null;
   staffProfile: StaffProfile | null = null;
 
-  isGuestMode: boolean = false;
   activeTab: WorkspaceTab = 'editor';
+  editorMode: EditorMode = 'daily';
+  private previousUserId: string | null = null;
 
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private problemService: ProblemService
+  ) {}
 
   ngOnInit(): void {
     this.authService.currentUser$.subscribe((user) => {
+      const nextUserId = user ? user._id : null;
       this.currentUser = user;
       if (user) {
-        this.isGuestMode = false;
-        // Default tabs based on role
-        if (user.role === 'staff') {
-          this.activeTab = 'staff-bank';
-        } else {
-          this.activeTab = 'editor';
+        // Only reset default tab on sign-in or account switch, not on profile refresh
+        if (nextUserId !== this.previousUserId) {
+          this.problemService.setSelectedProblem(null);
+          if (user.role === 'staff') {
+            this.activeTab = 'staff-bank';
+            this.editorMode = 'sandbox';
+          } else {
+            this.activeTab = 'editor';
+            this.editorMode = 'daily';
+          }
         }
       }
+      this.previousUserId = nextUserId;
     });
 
     this.authService.currentProfile$.subscribe((profile) => {
@@ -406,24 +430,37 @@ export class AppComponent implements OnInit {
     });
   }
 
-  enableGuestPractice(): void {
-    this.isGuestMode = true;
+  openStudentProblemBank(): void {
+    this.activeTab = 'library';
+  }
+
+  openDailyProblem(): void {
+    this.problemService.setSelectedProblem(null);
+    this.editorMode = 'daily';
     this.activeTab = 'editor';
   }
 
-  returnToLanding(): void {
-    if (this.isGuestMode && !this.currentUser) {
-      this.isGuestMode = false;
-    }
+  openStaffSandbox(): void {
+    this.editorMode = 'sandbox';
+    this.activeTab = 'editor';
   }
 
   onSolveProblem(problem: any): void {
+    this.problemService.setSelectedProblem(problem);
+    this.editorMode = this.currentUser?.role === 'staff' ? 'sandbox' : 'practice';
+    this.activeTab = 'editor';
+  }
+
+  onSolveInSandbox(problem: any): void {
+    this.problemService.setSelectedProblem(problem);
+    this.editorMode = 'sandbox';
     this.activeTab = 'editor';
   }
 
   onSignOut(): void {
+    this.problemService.setSelectedProblem(null);
     this.authService.logout();
-    this.isGuestMode = false;
+    this.editorMode = 'daily';
     this.activeTab = 'editor';
   }
 }

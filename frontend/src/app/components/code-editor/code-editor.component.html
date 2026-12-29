@@ -24,7 +24,7 @@
         💻 Solve Now
       </button>
     </div>
-    <div style="display: flex; gap: 0.5rem; align-items: center;">
+    <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; justify-content: center;">
       <button
         type="button"
         class="neu-btn neu-btn-sm"
@@ -33,6 +33,15 @@
         style="font-size: 0.78rem; padding: 0.35rem 0.8rem;"
       >
         {{ filterOnlyUnsolved ? '⚡ Showing Unsolved Only' : '🔍 Filter: Show Unsolved Only' }}
+      </button>
+      <button
+        type="button"
+        class="neu-btn neu-btn-sm"
+        *ngIf="!isStaffUser"
+        (click)="openProblemBank.emit()"
+        style="font-size: 0.78rem; padding: 0.35rem 0.8rem;"
+      >
+        📚 Open Problem Bank Scheduler
       </button>
     </div>
   </div>
@@ -51,20 +60,37 @@
         </span>
       </div>
 
+      <!-- Faculty Sandbox Notice Banner -->
+      <div
+        class="neu-card-inset"
+        *ngIf="isStaffUser"
+        style="display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.6rem 0.9rem; border-radius: var(--neu-radius-md); margin-bottom: 1rem; color: #5b21b6; font-weight: 600; font-size: 0.8rem; border: 1px dashed rgba(124, 58, 237, 0.45);"
+      >
+        <span>🧪</span>
+        <span>Faculty Sandbox Mode — You can solve and test all public & hidden cases here, but <strong>Staff ID runs never count or update the College Leaderboard</strong>.</span>
+      </div>
+
       <!-- 24-Hour Active Countdown Pill (Daily scheduled mode) -->
-      <div class="daily-timer-box neu-card-inset" *ngIf="isDailyProblemActive && !isPracticeMode && timerCountdownString" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.9rem; border-radius: var(--neu-radius-md); margin-bottom: 1rem; color: #4338ca; font-weight: 700; font-size: 0.88rem;">
+      <div class="daily-timer-box neu-card-inset" *ngIf="!isStaffUser && isDailyProblemActive && !isPracticeMode && timerCountdownString" style="display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.9rem; border-radius: var(--neu-radius-md); margin-bottom: 1rem; color: #4338ca; font-weight: 700; font-size: 0.88rem;">
         <span style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block;"></span>
-        ⏱️ 24h Daily Challenge: {{ timerCountdownString }} Remaining
+        ⏱️ Daily Task by Staff: {{ timerCountdownString }} Remaining
       </div>
 
       <!-- Practice Mode Pill (Curriculum Problem Bank) -->
-      <div class="daily-timer-box neu-card-inset" *ngIf="isPracticeMode" style="display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0.9rem; border-radius: var(--neu-radius-md); margin-bottom: 1rem; color: #0284c7; font-weight: 700; font-size: 0.88rem;">
-        <span>🎯 Curriculum Practice Mode</span>
-        <span class="neu-chip" style="font-size: 0.75rem; padding: 0.2rem 0.55rem;">Problem Bank</span>
+      <div class="daily-timer-box neu-card-inset" *ngIf="!isStaffUser && isPracticeMode" style="display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0.9rem; border-radius: var(--neu-radius-md); margin-bottom: 1rem; color: #0284c7; font-weight: 700; font-size: 0.85rem;">
+        <span>🎯 Problem Bank Practice</span>
+        <button
+          type="button"
+          class="neu-btn neu-btn-sm"
+          style="font-size: 0.72rem; padding: 0.2rem 0.55rem;"
+          (click)="openProblemBank.emit()"
+        >
+          ← Back to Scheduler
+        </button>
       </div>
 
-      <!-- Problem Switcher Dropdown in problem panel -->
-      <div class="problem-switcher-box" *ngIf="availableProblems.length > 0" style="margin-bottom: 0.85rem;">
+      <!-- Problem Switcher Dropdown (Always shown for Staff Sandbox & Practice mode) -->
+      <div class="problem-switcher-box" *ngIf="availableProblems.length > 0 && (isStaffUser || viewMode !== 'daily')" style="margin-bottom: 0.85rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
           <label style="font-size: 0.78rem; font-weight: 700; color: var(--neu-text-muted); margin: 0;">
             Select Challenge:
@@ -271,7 +297,6 @@
           (click)="activeBottomTab = 'testcases'"
         >
           Public Test Cases
-          <span class="count-pill">{{ problem.testCases.length }}</span>
         </button>
 
         <button
@@ -344,9 +369,6 @@
           <div class="verdict-header" [ngClass]="getStatusClass(executionResult.status)">
             <div class="verdict-title-box">
               <h2 class="verdict-status-text">{{ executionResult.status }}</h2>
-              <span class="test-ratio">
-                {{ executionResult.testCasesPassed }} / {{ executionResult.totalTestCases }} test cases passed
-              </span>
             </div>
 
             <!-- Execution Metrics -->
@@ -375,12 +397,21 @@
             </div>
           </div>
 
-          <!-- Test Cases Breakdown Pills & I/O Diff -->
-          <div class="results-breakdown" *ngIf="executionResult.testCaseResults && executionResult.testCaseResults.length > 0">
+          <!-- Staff Sandbox Notice on Submission -->
+          <div
+            class="neu-card-inset"
+            *ngIf="lastSandboxNotice && executionResult.isStaffSandbox"
+            style="margin-top: 0.75rem; padding: 0.65rem 0.9rem; border-radius: var(--neu-radius-md); color: #5b21b6; font-weight: 600; font-size: 0.82rem; border: 1px dashed rgba(124, 58, 237, 0.45);"
+          >
+            🧪 {{ lastSandboxNotice }}
+          </div>
+
+          <!-- Test Cases Breakdown Pills & I/O Diff (Public Cases Only - Hidden Cases Never Displayed) -->
+          <div class="results-breakdown" *ngIf="visibleTestCaseResults.length > 0">
             <div class="result-pills-row">
               <button
                 type="button"
-                *ngFor="let tr of executionResult.testCaseResults; let rIdx = index"
+                *ngFor="let tr of visibleTestCaseResults; let rIdx = index"
                 class="result-pill-btn"
                 [class.pass]="tr.passed"
                 [class.fail]="!tr.passed"
@@ -394,23 +425,23 @@
 
             <div
               class="active-result-detail neu-card-inset"
-              *ngIf="executionResult.testCaseResults[activeResultTestCaseIndex]"
+              *ngIf="visibleTestCaseResults[activeResultTestCaseIndex]"
             >
               <div class="diff-block">
                 <span class="diff-label">Input:</span>
-                <div class="diff-box">{{ executionResult.testCaseResults[activeResultTestCaseIndex].input }}</div>
+                <div class="diff-box">{{ visibleTestCaseResults[activeResultTestCaseIndex].input }}</div>
               </div>
               <div class="diff-block">
                 <span class="diff-label">Expected Output:</span>
-                <div class="diff-box">{{ executionResult.testCaseResults[activeResultTestCaseIndex].expectedOutput }}</div>
+                <div class="diff-box">{{ visibleTestCaseResults[activeResultTestCaseIndex].expectedOutput }}</div>
               </div>
               <div class="diff-block">
                 <span class="diff-label">Your Output:</span>
                 <div
                   class="diff-box"
-                  [class.diff-mismatch]="!executionResult.testCaseResults[activeResultTestCaseIndex].passed"
+                  [class.diff-mismatch]="!visibleTestCaseResults[activeResultTestCaseIndex].passed"
                 >
-                  {{ executionResult.testCaseResults[activeResultTestCaseIndex].actualOutput }}
+                  {{ visibleTestCaseResults[activeResultTestCaseIndex].actualOutput }}
                 </div>
               </div>
             </div>

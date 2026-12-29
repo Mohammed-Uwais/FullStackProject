@@ -1,18 +1,22 @@
 import {
   Component,
   ElementRef,
+  EventEmitter,
   Input,
+  OnChanges,
   OnDestroy,
   OnInit,
+  Output,
+  SimpleChanges,
   ViewChild,
   ChangeDetectorRef
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
 import { ExecutionService } from '../../core/services/execution.service';
 import { ProblemService } from '../../core/services/problem.service';
+import { AuthService } from '../../core/services/auth.service';
 import {
   Problem,
   SupportedLanguage,
@@ -29,8 +33,11 @@ declare const window: any;
   templateUrl: './code-editor.component.html',
   styleUrls: ['./code-editor.component.css']
 })
-export class CodeEditorComponent implements OnInit, OnDestroy {
+export class CodeEditorComponent implements OnInit, OnChanges, OnDestroy {
   @ViewChild('editorContainer', { static: false }) editorContainer!: ElementRef<HTMLDivElement>;
+
+  @Input() viewMode: 'daily' | 'practice' | 'sandbox' = 'daily';
+  @Output() openProblemBank = new EventEmitter<void>();
 
   // Problem Input Property with Default Sample Problem
   @Input() problem: Problem = {
@@ -184,25 +191,28 @@ public class Solution {
   solvedProblemIds: Set<string> = new Set();
   solvedProblemTitles: Set<string> = new Set();
   filterOnlyUnsolved: boolean = false;
+  isStaffUser: boolean = false;
+  lastSandboxNotice: string = '';
 
   constructor(
     private executionService: ExecutionService,
     private problemService: ProblemService,
-    private cdr: ChangeDetectorRef,
-    private http: HttpClient
+    private authService: AuthService,
+    private cdr: ChangeDetectorRef
   ) {}
 
   ngOnInit(): void {
+    this.isStaffUser = this.authService.getCurrentUserRole() === 'staff';
     this.currentCode = this.codeTemplates[this.selectedLanguage];
     this.checkDatabaseStatus();
     this.loadProblems();
     this.loadSolvedSubmissions();
     this.loadMonacoEditor();
 
-    // Listen to problem selections triggered from Problem Library or anywhere in the app
+    // Listen to problem selections triggered from Problem Bank / Staff Bank
     this.problemSubscription = this.problemService.selectedProblem$.subscribe((selectedProb) => {
       if (selectedProb) {
-        this.isPracticeMode = true;
+        this.isPracticeMode = this.viewMode !== 'daily';
         this.isEditorActive = true;
         this.selectProblem(selectedProb);
         this.cdr.detectChanges();
@@ -210,8 +220,25 @@ public class Solution {
     });
   }
 
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['viewMode'] && !changes['viewMode'].firstChange) {
+      if (this.viewMode === 'daily') {
+        this.isPracticeMode = false;
+        this.loadProblems();
+      } else if (this.viewMode === 'sandbox' && this.availableProblems.length > 0 && !this.problemService.getSelectedProblem()) {
+        this.isEditorActive = true;
+        this.isPracticeMode = true;
+        this.selectProblem(this.availableProblems[0]);
+      }
+      this.cdr.detectChanges();
+    }
+  }
+
   loadSolvedSubmissions(): void {
-    this.http.get<{ success: boolean; submissions: any[] }>('http://localhost:5000/api/submissions/my').subscribe({
+    if (!this.authService.isAuthenticated() || this.authService.getCurrentUserRole() !== 'student') {
+      return;
+    }
+    this.executionService.getMySubmissions().subscribe({
       next: (res) => {
         if (res && res.submissions && res.submissions.length > 0) {
           for (const s of res.submissions) {
@@ -254,6 +281,13 @@ public class Solution {
           if (!this.selectedPickerProblemId) {
             this.selectedPickerProblemId = res.problems[0]._id;
           }
+          // In Faculty Sandbox mode, open the first problem if none was explicitly chosen
+          if (this.viewMode === 'sandbox' && !this.problemService.getSelectedProblem()) {
+            this.isPracticeMode = true;
+            this.isEditorActive = true;
+            this.selectProblem(res.problems[0]);
+            this.cdr.detectChanges();
+          }
         }
       }
     });
@@ -263,12 +297,25 @@ public class Solution {
       next: (todayRes) => {
         this.isLoadingProblems = false;
 
-        // If the user already opened a specific challenge from the library, respect their choice!
+        // If user opened a specific challenge in practice/sandbox mode, respect their choice
         const chosen = this.problemService.getSelectedProblem();
-        if (chosen) {
+        if (chosen && this.viewMode !== 'daily') {
           this.isPracticeMode = true;
           this.isEditorActive = true;
           this.selectProblem(chosen);
+        } else if (this.viewMode === 'sandbox') {
+          this.isPracticeMode = true;
+          this.isDailyProblemActive = Boolean(todayRes && todayRes.isScheduled && todayRes.problem);
+          if (chosen) {
+            this.isEditorActive = true;
+            this.selectProblem(chosen);
+          } else if (todayRes && todayRes.isScheduled && todayRes.problem) {
+            this.isEditorActive = true;
+            this.selectProblem(todayRes.problem);
+          } else if (this.availableProblems.length > 0) {
+            this.isEditorActive = true;
+            this.selectProblem(this.availableProblems[0]);
+          }
         } else if (todayRes && todayRes.isScheduled && todayRes.problem) {
           this.isDailyProblemActive = true;
           this.isPracticeMode = false;
@@ -408,7 +455,27 @@ public class Solution {
 `,
         c: `#include <stdio.h>\n#include <stdlib.h>\n\nint* twoSum(int* nums, int numsSize, int target, int* returnSize) {\n    *returnSize = 2;\n    int* res = (int*)malloc(2 * sizeof(int));\n    return res;\n}\n`,
         cpp: `#include <vector>\n\nclass Solution {\npublic:\n    std::vector<int> twoSum(std::vector<int>& nums, int target) {\n        return {};\n    }\n};\n`,
-        java: `import java.util.HashMap;\n\npublic class Solution {\n    public int[] twoSum(int[] nums, int target) {\n        return new int[0];\n    }\n}\n`
+        java: `import java.util.*;
+
+public class Solution {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        String[] parts = sc.nextLine().trim().split("\\\\s+");
+        int target = Integer.parseInt(sc.nextLine().trim());
+        Map<Integer, Integer> map = new HashMap<>();
+        for (int i = 0; i < parts.length; i++) {
+            int num = Integer.parseInt(parts[i]);
+            int complement = target - num;
+            if (map.containsKey(complement)) {
+                System.out.println("[" + map.get(complement) + ", " + i + "]");
+                return;
+            }
+            map.put(num, i);
+        }
+        System.out.println("[]");
+    }
+}
+`
       };
     } else if (title.includes('anagram')) {
       this.codeTemplates = {
@@ -419,7 +486,19 @@ public class Solution {
 `,
         c: `bool isAnagram(char* s, char* t) {\n    return true;\n}\n`,
         cpp: `class Solution {\npublic:\n    bool isAnagram(string s, string t) {\n        return true;\n    }\n};\n`,
-        java: `public class Solution {\n    public boolean isAnagram(String s, String t) {\n        return true;\n    }\n}\n`
+        java: `import java.util.*;
+
+public class Solution {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        char[] a = sc.nextLine().trim().toCharArray();
+        char[] b = sc.nextLine().trim().toCharArray();
+        Arrays.sort(a);
+        Arrays.sort(b);
+        System.out.println(Arrays.equals(a, b));
+    }
+}
+`
       };
     } else if (title.includes('print')) {
       this.codeTemplates = {
@@ -428,14 +507,28 @@ public class Solution {
 `,
         c: `void printNumbers(int n) {\n    for(int i = 1; i <= n; i++) printf("%d ", i);\n}\n`,
         cpp: `void printNumbers(int n) {\n    for(int i = 1; i <= n; i++) cout << i << " ";\n}\n`,
-        java: `public class Solution {\n    public static void printNumbers(int n) {\n        for(int i = 1; i <= n; i++) System.out.print(i + " ");\n    }\n}\n`
+        java: `import java.util.*;
+
+public class Solution {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        int n = sc.nextInt();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= n; i++) {
+            if (i > 1) sb.append(' ');
+            sb.append(i);
+        }
+        System.out.println(sb.toString());
+    }
+}
+`
       };
     } else {
       this.codeTemplates = {
         python: `def solve(*args):\n    # Problem: ${prob.title}\n    # Return the expected result matching the output format\n    return ""\n`,
         c: `// Problem: ${prob.title}\nvoid solve() {\n    // Implement solution\n}\n`,
         cpp: `// Problem: ${prob.title}\nclass Solution {\npublic:\n    void solve() {}\n};\n`,
-        java: `// Problem: ${prob.title}\npublic class Solution {\n    public void solve() {}\n}\n`
+        java: `import java.util.*;\n\n// Problem: ${prob.title}\npublic class Solution {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        // Read from stdin and print expected output to stdout\n    }\n}\n`
       };
     }
   }
@@ -607,7 +700,7 @@ public class Solution {
             executionTime: 0,
             memoryUsed: 0,
             testCaseResults: [],
-            errorOutput: err?.message || 'Server execution error occurred.'
+            errorOutput: err?.error?.message || err?.message || 'Server execution error occurred.'
           };
           this.cdr.detectChanges();
         }
@@ -635,7 +728,13 @@ public class Solution {
           this.executionResult = result;
           this.isSubmitting = false;
           this.activeResultTestCaseIndex = 0;
-          if (result.status === 'Accepted' && this.problem) {
+          this.lastSandboxNotice = result.isStaffSandbox
+            ? (result.message || 'Faculty Sandbox Mode: Staff ID runs are NOT counted on the College Leaderboard.')
+            : '';
+          if (result.updatedProfile && !result.isStaffSandbox) {
+            this.authService.updateProfile(result.updatedProfile);
+          }
+          if (result.status === 'Accepted' && this.problem && !result.isStaffSandbox && result.isSaved !== false) {
             if (this.problem._id) this.solvedProblemIds.add(this.problem._id.toString());
             if (this.problem.title) this.solvedProblemTitles.add(this.problem.title.trim().toLowerCase());
           }
@@ -650,7 +749,7 @@ public class Solution {
             executionTime: 0,
             memoryUsed: 0,
             testCaseResults: [],
-            errorOutput: err?.message || 'Failed to submit solution.'
+            errorOutput: err?.error?.message || err?.message || 'Failed to submit solution.'
           };
           this.cdr.detectChanges();
         }
@@ -661,17 +760,14 @@ public class Solution {
    * Helpers for template styling & question attribution
    */
   getStaffAuthorName(p: any): string {
-    if (!p) return 'Dr. Sarah Mitchell (CSE Faculty)';
+    if (!p) return 'Faculty Staff';
     if (p.createdBy && typeof p.createdBy === 'object' && p.createdBy.name) {
       return p.createdBy.name;
     }
-    if (typeof p.createdBy === 'string' && p.createdBy.trim()) {
-      if (/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
-        return 'Dr. Sarah Mitchell (CSE Faculty)';
-      }
+    if (typeof p.createdBy === 'string' && p.createdBy.trim() && !/^[0-9a-fA-F]{24}$/.test(p.createdBy)) {
       return p.createdBy;
     }
-    return 'Dr. Sarah Mitchell (CSE Faculty)';
+    return 'Faculty Staff';
   }
 
   getDifficultyOutlineClass(diff: string | undefined): string {
@@ -688,6 +784,13 @@ public class Solution {
     const pid = p._id ? p._id.toString() : '';
     const title = p.title ? p.title.trim().toLowerCase() : '';
     return (pid !== '' && this.solvedProblemIds.has(pid)) || (title !== '' && this.solvedProblemTitles.has(title));
+  }
+
+  get visibleTestCaseResults() {
+    if (!this.executionResult || !this.executionResult.testCaseResults) {
+      return [];
+    }
+    return this.executionResult.testCaseResults.filter((tr) => !tr.isHidden);
   }
 
   get displayedProblems(): Problem[] {

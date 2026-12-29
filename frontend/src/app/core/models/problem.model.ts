@@ -39,6 +39,7 @@ export interface Problem {
 export interface TestCaseResult {
   testCaseIndex: number;
   passed: boolean;
+  isHidden?: boolean;
   input: string;
   expectedOutput: string;
   actualOutput: string;
@@ -54,6 +55,10 @@ export interface ExecutionResult {
   memoryUsed: number; // in KB
   testCaseResults: TestCaseResult[];
   errorOutput?: string;
+  isSaved?: boolean;
+  isStaffSandbox?: boolean;
+  message?: string;
+  updatedProfile?: any;
 }
 
 export interface SubmissionPayload {

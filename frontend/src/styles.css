@@ -1,5 +1,4 @@
-/* Google Fonts Preconnect & Import: Outfit (UI) + JetBrains Mono (Code) */
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&family=Outfit:wght@300;400;500;600;700;800&display=swap');
+/* Google Fonts are loaded via <link> in src/index.html */
 
 /* Import Base Neumorphism Design Tokens and Reusable Utilities */
 @import './styles/neumorphism.css';

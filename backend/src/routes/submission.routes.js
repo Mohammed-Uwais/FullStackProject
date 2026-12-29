@@ -7,7 +7,7 @@ const {
   getLeaderboard,
   getProblemSolvers
 } = require('../controllers/submission.controller');
-const { authenticateToken, optionalAuth } = require('../middleware/auth.middleware');
+const { authenticateToken, optionalAuth, requireRole } = require('../middleware/auth.middleware');
 
 // Public / Playground Dry-run execution
 router.post('/execute', executeTestCases);
@@ -15,10 +15,10 @@ router.post('/execute', executeTestCases);
 // Public / Department Leaderboard
 router.get('/leaderboard', getLeaderboard);
 
-// View Students who solved a specific problem (Daily challenge or Problem Bank)
-router.get('/problem/:problemId/solvers', getProblemSolvers);
+// Staff-only: View students who solved a specific problem
+router.get('/problem/:problemId/solvers', authenticateToken, requireRole('staff'), getProblemSolvers);
 
-// Student Submission (Persists to Atlas if authenticated)
+// Student Submission (Persists to MongoDB if authenticated as student)
 router.post('/', optionalAuth, submitSolution);
 router.get('/my', authenticateToken, getMySubmissions);
 

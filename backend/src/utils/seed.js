@@ -1,9 +1,5 @@
 require('dotenv').config();
 const dns = require('dns');
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
-} catch (e) {}
-
 const mongoose = require('mongoose');
 const { User, Student, Staff, Problem, DailyProblem, Submission } = require('../models');
 
@@ -11,13 +7,19 @@ const seedDatabase = async () => {
   try {
     const mongoURI = process.env.MONGODB_URI;
     if (!mongoURI || mongoURI.includes('PASTE_YOUR_MONGODB_ATLAS_URL_HERE')) {
-      console.error('\n❌ ERROR: Please update your MONGODB_URI in "backend/.env" with your real MongoDB Atlas connection string before running the seeder.\n');
+      console.error('\n❌ ERROR: Please update your MONGODB_URI in "backend/.env" with your MongoDB connection string before running the seeder.\n');
       process.exit(1);
     }
 
-    console.log(`\nConnecting to MongoDB Atlas...`);
+    if (mongoURI.startsWith('mongodb+srv://')) {
+      try {
+        dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
+      } catch (e) {}
+    }
+
+    console.log(`\nConnecting to MongoDB...`);
     await mongoose.connect(mongoURI);
-    console.log(`✅ Successfully connected to MongoDB Atlas!`);
+    console.log(`✅ Successfully connected to MongoDB!`);
 
     const shouldClean = process.argv.includes('--clean') || process.argv.includes('--force');
     const existingCount = await User.countDocuments();
@@ -51,7 +53,7 @@ const seedDatabase = async () => {
     const staffProfile = new Staff({
       userId: savedStaffUser._id,
       employeeId: 'EMP-9041',
-      department: 'Computer Science & Engineering',
+      department: 'Computer Science Engineering',
       designation: 'Associate Professor & Academic Head'
     });
     await staffProfile.save();
@@ -65,14 +67,17 @@ const seedDatabase = async () => {
     });
     const savedStudentUser = await studentUser.save();
 
+    const today = new Date().toISOString().split('T')[0];
+
     const studentProfile = new Student({
       userId: savedStudentUser._id,
       rollNumber: '22CS104',
-      department: 'Computer Science & Engineering',
+      department: 'Computer Science Engineering',
       batch: '2022-2026',
       currentStreak: 7,
       longestStreak: 18,
-      totalSolved: 12
+      totalSolved: 12,
+      lastSolvedDate: today
     });
     const savedStudentProfile = await studentProfile.save();
 
@@ -87,7 +92,7 @@ const seedDatabase = async () => {
     await new Student({
       userId: student2User._id,
       rollNumber: '22CS089',
-      department: 'Computer Science & Engineering',
+      department: 'Computer Science Engineering',
       batch: '2022-2026',
       currentStreak: 28,
       longestStreak: 35,
@@ -160,7 +165,6 @@ const seedDatabase = async () => {
     }).save();
 
     // 5. Bind Today's Problem
-    const today = new Date().toISOString().split('T')[0];
     await new DailyProblem({
       date: today,
       problemId: prob1._id,
@@ -183,10 +187,10 @@ const seedDatabase = async () => {
 
     console.log(`\n🎉 Seed Completed Successfully!`);
     console.log(`-----------------------------------------------------`);
-    console.log(`MongoDB Atlas Database populated with:`);
-    console.log(`- 3 Users (1 Staff, 2 Students)`);
+    console.log(`MongoDB Database populated with:`);
+    console.log(`- 4 Users (1 Staff, 3 Students)`);
     console.log(`- 1 Staff Profile (${staffProfile.employeeId})`);
-    console.log(`- 2 Student Profiles (${savedStudentProfile.rollNumber}, 22CS089)`);
+    console.log(`- 3 Student Profiles (${savedStudentProfile.rollNumber}, 22CS089, 22IT045)`);
     console.log(`- 2 Problems in Problem Bank (Two Sum, Valid Anagram)`);
     console.log(`- 1 Daily Problem bound to today: ${today}`);
     console.log(`- 1 Accepted Submission`);

@@ -4,11 +4,11 @@
     <div class="header-top">
       <div class="header-left">
         <div class="badge-row">
-          <span class="neu-badge neu-badge-student">Academic Archive</span>
+          <span class="neu-badge neu-badge-student">Student Problem Bank</span>
           <span class="neu-chip">{{ allProblems.length }} Total • {{ solvedProblems.length }} Solved • {{ unsolvedProblems.length }} Unsolved</span>
         </div>
-        <h1 class="page-title">Problem Library & Solved Archive</h1>
-        <p class="page-subtitle">Search and explore all coding challenges in the problem bank, or filter strictly by your solved and unsolved status.</p>
+        <h1 class="page-title">Problem Bank Scheduler</h1>
+        <p class="page-subtitle">View scheduled daily tasks assigned by faculty, explore all coding problems, and track your solved percentage on the leaderboard.</p>
       </div>
 
       <!-- Section Switcher Toggle: 3 Modes (All, My Solved, Unsolved) -->
@@ -128,7 +128,6 @@
         </div>
 
         <div class="card-meta neu-card-inset" style="margin-top: 0.6rem;">
-          <span>Test Cases: <strong>{{ p.testCases.length }}</strong></span>
           <span>Languages: <strong>{{ p.allowedLanguages.length }}</strong></span>
         </div>
 
@@ -230,7 +229,6 @@
         </div>
 
         <div class="card-meta neu-card-inset" style="margin-top: 0.6rem;">
-          <span>Test Cases: <strong>{{ p.testCases.length }}</strong></span>
           <span>Languages: <strong>{{ p.allowedLanguages.length }}</strong></span>
         </div>
 

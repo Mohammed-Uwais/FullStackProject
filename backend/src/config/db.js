@@ -1,3 +1,4 @@
+const dns = require('dns');
 const mongoose = require('mongoose');
 
 // Connection event handlers for continuous monitoring
@@ -21,6 +22,15 @@ mongoose.connection.on('reconnected', () => {
 const connectDB = async () => {
   try {
     const mongoURI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/FSWADProject';
+
+    // Apply public DNS fallback for Atlas SRV resolution on Windows ISPs
+    if (mongoURI.startsWith('mongodb+srv://')) {
+      try {
+        dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
+      } catch (e) {
+        // Ignore DNS override failures and proceed with system defaults
+      }
+    }
 
     const conn = await mongoose.connect(mongoURI, {
       autoIndex: true,

@@ -53,12 +53,22 @@
           </svg>
         </div>
         <h1 class="portal-title">
-          {{ authMode === 'login' ? 'Institutional Sign In' : 'New User Registration' }}
+          {{ authMode === 'login'
+              ? 'Institutional Sign In'
+              : authMode === 'register'
+                ? 'New User Registration'
+                : authMode === 'forgot'
+                  ? 'Forgot Password'
+                  : 'Set New Password' }}
         </h1>
         <p class="portal-subtitle">
-          {{ authMode === 'login' 
-              ? 'Enter your college credentials to access the coding environment' 
-              : 'Enroll your student or staff profile in the college portal' }}
+          {{ authMode === 'login'
+              ? 'Enter your college credentials to access the coding environment'
+              : authMode === 'register'
+                ? 'Enroll your student or staff profile in the college portal'
+                : authMode === 'forgot'
+                  ? 'Enter your registered email address to receive a 6-digit reset code'
+                  : 'Enter the 6-digit code and choose a new password (min 6 characters)' }}
         </p>
       </div>
 
@@ -146,9 +156,20 @@
           />
         </div>
 
-        <!-- Password -->
-        <div class="neu-input-group">
-          <label class="neu-label">{{ authMode === 'register' ? 'Set Your Password' : 'Password' }}</label>
+        <!-- Password (Login & Register) -->
+        <div class="neu-input-group" *ngIf="authMode === 'login' || authMode === 'register'">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <label class="neu-label" style="margin: 0;">{{ authMode === 'register' ? 'Set Your Password' : 'Password' }}</label>
+            <button
+              type="button"
+              class="link-btn"
+              *ngIf="authMode === 'login'"
+              (click)="switchMode('forgot')"
+              style="font-size: 0.8rem;"
+            >
+              Forgot password?
+            </button>
+          </div>
           <input
             type="password"
             class="neu-input"
@@ -159,20 +180,54 @@
           />
         </div>
 
+        <!-- 6-Digit Reset Code & New Password (Reset Mode) -->
+        <ng-container *ngIf="authMode === 'reset'">
+          <div class="neu-input-group">
+            <label class="neu-label">6-Digit Verification Code</label>
+            <input
+              type="text"
+              class="neu-input"
+              [(ngModel)]="resetOtp"
+              name="resetOtp"
+              maxlength="6"
+              inputmode="numeric"
+              placeholder="Enter 6-digit code"
+              style="letter-spacing: 0.2em; font-family: var(--neu-font-mono); font-weight: 700;"
+              required
+            />
+          </div>
+
+          <div class="neu-input-group">
+            <label class="neu-label">New Password</label>
+            <input
+              type="password"
+              class="neu-input"
+              [(ngModel)]="newPassword"
+              name="newPassword"
+              placeholder="Choose a new password (min 6 characters)"
+              required
+            />
+          </div>
+
+          <div class="neu-input-group">
+            <label class="neu-label">Confirm New Password</label>
+            <input
+              type="password"
+              class="neu-input"
+              [(ngModel)]="confirmNewPassword"
+              name="confirmNewPassword"
+              placeholder="Re-enter your new password"
+              required
+            />
+          </div>
+        </ng-container>
+
         <!-- Student Academic Metadata (Register Only) -->
-        <div class="form-row-2col" *ngIf="authMode === 'register' && selectedRole === 'student'">
-          <div class="neu-input-group">
-            <label class="neu-label">Department</label>
-            <select class="neu-select" [(ngModel)]="department" name="department">
-              <option *ngFor="let dept of departments" [value]="dept">{{ dept }}</option>
-            </select>
-          </div>
-          <div class="neu-input-group">
-            <label class="neu-label">Graduation Batch</label>
-            <select class="neu-select" [(ngModel)]="batch" name="batch">
-              <option *ngFor="let b of batches" [value]="b">{{ b }}</option>
-            </select>
-          </div>
+        <div class="neu-input-group" *ngIf="authMode === 'register' && selectedRole === 'student'">
+          <label class="neu-label">Department</label>
+          <select class="neu-select" [(ngModel)]="department" name="department">
+            <option *ngFor="let dept of departments" [value]="dept">{{ dept }}</option>
+          </select>
         </div>
 
         <!-- Staff Designation & Dept (Register Only) -->
@@ -198,15 +253,23 @@
           [disabled]="isLoading"
         >
           <span class="spinner" *ngIf="isLoading"></span>
-          {{ isLoading 
-              ? 'Authenticating...' 
-              : (authMode === 'login' 
-                  ? 'Sign In as ' + (selectedRole === 'student' ? 'Student' : 'Staff') 
-                  : 'Register ' + (selectedRole === 'student' ? 'Student' : 'Staff') + ' Account') }}
+          {{ isLoading
+              ? (authMode === 'forgot'
+                  ? 'Sending Code...'
+                  : authMode === 'reset'
+                    ? 'Updating Password...'
+                    : 'Authenticating...')
+              : authMode === 'login'
+                ? 'Sign In as ' + (selectedRole === 'student' ? 'Student' : 'Staff')
+                : authMode === 'register'
+                  ? 'Register ' + (selectedRole === 'student' ? 'Student' : 'Staff') + ' Account'
+                  : authMode === 'forgot'
+                    ? 'Send 6-Digit Reset Code'
+                    : 'Reset Password' }}
         </button>
       </form>
 
-      <!-- Toggle Between Login and Register -->
+      <!-- Toggle Between Login, Register, Forgot & Reset -->
       <div class="portal-footer">
         <p *ngIf="authMode === 'login'">
           Don't have an account yet?
@@ -215,6 +278,14 @@
         <p *ngIf="authMode === 'register'">
           Already registered?
           <button type="button" class="link-btn" (click)="switchMode('login')">Sign in here</button>
+        </p>
+        <p *ngIf="authMode === 'forgot'">
+          Remembered your password?
+          <button type="button" class="link-btn" (click)="switchMode('login')">← Back to Sign In</button>
+        </p>
+        <p *ngIf="authMode === 'reset'" style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap;">
+          <button type="button" class="link-btn" (click)="requestResetCode()" [disabled]="isLoading">Resend code</button>
+          <button type="button" class="link-btn" (click)="switchMode('login')">← Back to Sign In</button>
         </p>
       </div>
     </div>

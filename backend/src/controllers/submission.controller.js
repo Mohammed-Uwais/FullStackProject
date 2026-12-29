@@ -2,19 +2,47 @@ const mongoose = require('mongoose');
 const { Submission, Problem, Student, DailyProblem } = require('../models');
 const { executeCode } = require('../utils/runner');
 
+const VALID_LANGUAGES = ['python', 'c', 'cpp', 'java'];
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const DEPT_ALIASES = {
+  'AI&DS': ['AI&DS', 'Artificial Intelligence & Data Science'],
+  CSE: ['CSE', 'Computer Science Engineering', 'Computer Science & Engineering'],
+  ECE: ['ECE', 'Electronics & Communication Engineering'],
+  EEE: ['EEE', 'Electrical & Electronics Engineering'],
+  IT: ['IT', 'Information Technology'],
+  MECH: ['MECH', 'Mechanical Engineering']
+};
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getDateKey(dateObj = new Date()) {
+  return dateObj.toISOString().split('T')[0];
+}
+
+function getPreviousDateKey(dateKey) {
+  const d = new Date(`${dateKey}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return getDateKey(d);
+}
+
 /**
- * Safely resolves problem by ObjectId, title or fallback to latest problem
+ * Resolves problem strictly by ObjectId or exact (case-insensitive) title.
+ * Never falls back to an unrelated problem.
  */
 async function resolveProblem(problemId) {
-  if (problemId && mongoose.Types.ObjectId.isValid(problemId)) {
+  if (!problemId) return null;
+  if (mongoose.Types.ObjectId.isValid(problemId)) {
     const p = await Problem.findById(problemId);
     if (p) return p;
   }
   if (typeof problemId === 'string' && problemId.trim()) {
-    const byTitle = await Problem.findOne({ title: { $regex: problemId, $options: 'i' } });
-    if (byTitle) return byTitle;
+    const escaped = escapeRegex(problemId.trim());
+    return await Problem.findOne({ title: { $regex: `^${escaped}$`, $options: 'i' } });
   }
-  return await Problem.findOne().sort({ createdAt: -1 });
+  return null;
 }
 
 /**
@@ -32,8 +60,18 @@ const executeTestCases = async (req, res) => {
       });
     }
 
+    const targetLanguage = (language || 'python').toLowerCase();
+    if (!VALID_LANGUAGES.includes(targetLanguage)) {
+      return res.status(400).json({
+        success: false,
+        message: `Unsupported language "${language}". Supported: ${VALID_LANGUAGES.join(', ')}.`
+      });
+    }
+
     const problem = await resolveProblem(problemId);
-    const targetCases = (testCases && testCases.length) ? testCases : (problem ? problem.testCases : []);
+    const targetCases = (Array.isArray(testCases) && testCases.length > 0)
+      ? testCases
+      : (problem ? problem.testCases : []);
 
     if (!targetCases || targetCases.length === 0) {
       return res.status(400).json({
@@ -42,8 +80,8 @@ const executeTestCases = async (req, res) => {
       });
     }
 
-    // Real sandbox evaluation
-    const result = await executeCode(language || 'python', code, targetCases);
+    // Real code execution
+    const result = await executeCode(targetLanguage, code, targetCases);
 
     return res.status(200).json({
       success: true,
@@ -79,6 +117,14 @@ const submitSolution = async (req, res) => {
       });
     }
 
+    const targetLanguage = (language || 'python').toLowerCase();
+    if (!VALID_LANGUAGES.includes(targetLanguage)) {
+      return res.status(400).json({
+        success: false,
+        message: `Unsupported language "${language}". Supported: ${VALID_LANGUAGES.join(', ')}.`
+      });
+    }
+
     const problem = await resolveProblem(problemId);
     if (!problem) {
       return res.status(404).json({
@@ -88,22 +134,32 @@ const submitSolution = async (req, res) => {
     }
 
     // Combine public and hidden test cases for final assessment
+    const publicCount = problem.testCases.length;
     const allCases = [...problem.testCases, ...(problem.hiddenTestCases || [])];
-    const targetCases = allCases.length > 0 ? allCases : [{ input: '0', expectedOutput: '0' }];
+    if (allCases.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'This problem has no test cases configured for grading.'
+      });
+    }
 
-    // Real sandbox evaluation
-    const result = await executeCode(language || 'python', code, targetCases);
+    // Real execution evaluation
+    const result = await executeCode(targetLanguage, code, allCases);
 
-    // Persist Submission document to MongoDB Atlas
-    let studentId = req.student ? req.student._id : null;
-    if (!studentId && req.user && req.user.role === 'student') {
+    // Staff can solve and verify problems (including hidden cases),
+    // but Staff IDs MUST NEVER persist submissions or update the student leaderboard.
+    const isStaff = Boolean(req.user && req.user.role === 'staff');
+    const isStudent = Boolean(req.user && req.user.role === 'student');
+
+    let studentId = !isStaff && isStudent && req.student ? req.student._id : null;
+    if (!isStaff && isStudent && !studentId) {
       let student = await Student.findOne({ userId: req.user._id });
       if (!student) {
         student = await Student.create({
           userId: req.user._id,
           rollNumber: 'ROLL-' + req.user._id.toString().substring(18).toUpperCase(),
-          department: 'Computer Science & Engineering',
-          batch: '2022-2026',
+          department: 'Computer Science Engineering',
+          batch: '',
           currentStreak: 0,
           longestStreak: 0,
           totalSolved: 0
@@ -113,23 +169,25 @@ const submitSolution = async (req, res) => {
     }
 
     let savedSubmission = null;
+    let updatedProfile = null;
     if (studentId) {
+      const submittedAt = new Date();
       const submission = new Submission({
         studentId,
         problemId: problem._id,
-        language: language || 'python',
+        language: targetLanguage,
         code,
         status: result.status,
         testCasesPassed: result.testCasesPassed,
         totalTestCases: result.totalTestCases,
         executionTime: result.executionTime,
         memoryUsed: result.memoryUsed,
-        submittedAt: new Date()
+        submittedAt
       });
 
       savedSubmission = await submission.save();
 
-      // If solution is accepted, update Student streak & totalSolved in MongoDB Atlas (prevent double-counting)
+      // If solution is accepted, update Student totalSolved (unique problems) & calendar-day streak
       if (result.status === 'Accepted') {
         const student = await Student.findById(studentId);
         if (student) {
@@ -142,26 +200,67 @@ const submitSolution = async (req, res) => {
 
           if (!alreadySolved) {
             student.totalSolved += 1;
-            student.currentStreak += 1;
-            if (student.currentStreak > student.longestStreak) {
-              student.longestStreak = student.currentStreak;
-            }
-            await student.save();
           }
+
+          const todayKey = getDateKey(submittedAt);
+          const yesterdayKey = getPreviousDateKey(todayKey);
+
+          let lastDateKey = student.lastSolvedDate;
+          if (!lastDateKey) {
+            const lastAccepted = await Submission.findOne({
+              studentId,
+              status: 'Accepted',
+              _id: { $ne: savedSubmission._id }
+            }).sort({ submittedAt: -1 }).select('submittedAt');
+            if (lastAccepted && lastAccepted.submittedAt) {
+              lastDateKey = getDateKey(new Date(lastAccepted.submittedAt));
+            }
+          }
+
+          if (lastDateKey === todayKey) {
+            student.currentStreak = Math.max(1, student.currentStreak);
+          } else if (lastDateKey === yesterdayKey) {
+            student.currentStreak += 1;
+          } else {
+            student.currentStreak = 1;
+          }
+
+          student.lastSolvedDate = todayKey;
+          if (student.currentStreak > student.longestStreak) {
+            student.longestStreak = student.currentStreak;
+          }
+
+          await student.save();
+          updatedProfile = student;
         }
       }
     }
 
+    // Hidden test cases are graded internally for overall verdict,
+    // but NEVER returned or displayed in testCaseResults.
+    const sanitizedResults = (result.testCaseResults || [])
+      .map((tr, idx) => ({ ...tr, isHidden: idx >= publicCount }))
+      .filter((tr) => !tr.isHidden);
+
+    const responseMessage = isStaff
+      ? 'Evaluated in Faculty Sandbox Mode — Staff ID runs are NOT counted and do NOT update the College Leaderboard.'
+      : savedSubmission
+        ? 'Submission evaluated and stored in MongoDB.'
+        : 'Submission evaluated (sign in as Student to count toward the leaderboard).';
+
     return res.status(201).json({
       success: true,
-      message: 'Submission evaluated and stored in MongoDB Atlas.',
+      message: responseMessage,
+      isStaffSandbox: isStaff,
+      isSaved: Boolean(savedSubmission),
       status: result.status,
       testCasesPassed: result.testCasesPassed,
       totalTestCases: result.totalTestCases,
       executionTime: result.executionTime,
       memoryUsed: result.memoryUsed,
-      testCaseResults: result.testCaseResults,
-      submission: savedSubmission
+      testCaseResults: sanitizedResults,
+      submission: savedSubmission,
+      updatedProfile
     });
   } catch (error) {
     console.error('[Submission - Submit Error]:', error);
@@ -187,7 +286,11 @@ const getMySubmissions = async (req, res) => {
     }
 
     const submissions = await Submission.find({ studentId: req.student._id })
-      .populate('problemId', 'title difficulty topic statement inputFormat outputFormat constraints examples testCases allowedLanguages')
+      .populate({
+        path: 'problemId',
+        select: 'title difficulty topic statement inputFormat outputFormat constraints examples testCases allowedLanguages createdBy',
+        populate: { path: 'createdBy', select: 'name email role' }
+      })
       .sort({ submittedAt: -1 });
 
     return res.status(200).json({
@@ -214,7 +317,9 @@ const getLeaderboard = async (req, res) => {
     const filter = {};
 
     if (department && department !== 'All') {
-      filter.department = department;
+      const aliases = DEPT_ALIASES[department] || [department];
+      const regexList = aliases.map((name) => new RegExp(`^${escapeRegex(name)}$`, 'i'));
+      filter.department = { $in: regexList };
     }
     if (batch && batch !== 'All') {
       filter.batch = batch;
@@ -222,14 +327,44 @@ const getLeaderboard = async (req, res) => {
 
     const totalProblems = await Problem.countDocuments();
 
-    const students = await Student.find(filter)
-      .populate('userId', 'name email')
-      .sort({ totalSolved: -1, currentStreak: -1 })
-      .limit(50);
+    const rawStudents = await Student.find(filter)
+      .populate('userId', 'name email role')
+      .sort({ totalSolved: -1, currentStreak: -1, longestStreak: -1 })
+      .limit(100);
+
+    // Strictly exclude any non-student user (Staff IDs can NEVER appear on leaderboard)
+    const students = rawStudents
+      .filter((std) => std.userId && std.userId.role === 'student')
+      .slice(0, 50);
+
+    // Aggregate real submission accuracy per student
+    const studentIds = students.map((s) => s._id);
+    const statsAgg = await Submission.aggregate([
+      { $match: { studentId: { $in: studentIds } } },
+      {
+        $group: {
+          _id: '$studentId',
+          totalSubmissions: { $sum: 1 },
+          acceptedSubmissions: {
+            $sum: { $cond: [{ $eq: ['$status', 'Accepted'] }, 1, 0] }
+          }
+        }
+      }
+    ]);
+    const statsMap = new Map();
+    for (const row of statsAgg) {
+      statsMap.set(row._id.toString(), row);
+    }
 
     const rankings = students.map((std, idx) => {
       const solved = std.totalSolved || 0;
-      const accuracyRate = totalProblems > 0
+      const stat = statsMap.get(std._id.toString());
+      const totalSubs = stat ? stat.totalSubmissions : 0;
+      const acceptedSubs = stat ? stat.acceptedSubmissions : 0;
+      const accuracyRate = totalSubs > 0
+        ? Number(((acceptedSubs / totalSubs) * 100).toFixed(1))
+        : 0;
+      const completionRate = totalProblems > 0
         ? Math.min(100, Number(((solved / totalProblems) * 100).toFixed(1)))
         : 0;
 
@@ -242,7 +377,10 @@ const getLeaderboard = async (req, res) => {
         currentStreak: std.currentStreak,
         longestStreak: std.longestStreak,
         totalSolved: solved,
-        accuracyRate: accuracyRate
+        totalProblems,
+        totalSubmissions: totalSubs,
+        accuracyRate,
+        completionRate
       };
     });
 
@@ -294,7 +432,13 @@ const getProblemSolvers = async (req, res) => {
 
     // If staff is inspecting solvers for a scheduled daily problem date
     if (date) {
-      const today = new Date().toISOString().split('T')[0];
+      if (!DATE_REGEX.test(date)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Date query parameter must match YYYY-MM-DD format.'
+        });
+      }
+      const today = getDateKey();
       if (date > today) {
         // Scheduled for a future date (e.g. tomorrow) -> has not started yet!
         return res.status(200).json({

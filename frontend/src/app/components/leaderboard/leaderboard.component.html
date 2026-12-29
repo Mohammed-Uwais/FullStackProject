@@ -3,14 +3,21 @@
   <header class="leaderboard-header neu-card">
     <div class="title-group">
       <div class="badge-row">
-        <span class="neu-badge neu-badge-student">Academic Standings</span>
-        <span class="neu-chip">Sorted by Completed Problems Count</span>
+        <span class="neu-badge" [ngClass]="currentUserRole === 'staff' ? 'neu-badge-staff' : 'neu-badge-student'">
+          {{ currentUserRole === 'staff' ? 'Faculty Analytics View' : 'Academic Standings' }}
+        </span>
+        <span class="neu-chip">
+          {{ selectedDepartment === 'All' ? 'Overall College' : selectedDepartment }} • Ranked by Solved Count & %
+        </span>
       </div>
-      <h1 class="page-title">College Department Leaderboard</h1>
-      <p class="page-subtitle">Rankings dynamically determined by students' highest completed problems count and verified test solutions.</p>
+      <h1 class="page-title">College Leaderboard</h1>
+      <p class="page-subtitle">
+        Student rankings calculated from verified solved problem count as a percentage of total problems ({{ totalProblems }} total).
+        <span *ngIf="currentUserRole === 'staff'"> Staff / Faculty sandbox runs are strictly excluded.</span>
+      </p>
     </div>
 
-    <!-- Department & Batch Filter Pills -->
+    <!-- Department Filter Pills -->
     <div class="filters-row">
       <div class="filter-group">
         <span class="filter-label">Department:</span>
@@ -22,22 +29,7 @@
             [class.active]="selectedDepartment === dept"
             (click)="onDepartmentChange(dept)"
           >
-            {{ dept }}
-          </button>
-        </div>
-      </div>
-
-      <div class="filter-group">
-        <span class="filter-label">Batch:</span>
-        <div class="neu-pill-toggle">
-          <button
-            type="button"
-            *ngFor="let b of batches"
-            class="neu-pill-btn"
-            [class.active]="selectedBatch === b"
-            (click)="onBatchChange(b)"
-          >
-            {{ b }}
+            {{ dept === 'All' ? 'Overall' : dept }}
           </button>
         </div>
       </div>
@@ -56,18 +48,18 @@
           <h3 class="my-name">{{ myRankEntry.name }}</h3>
           <span class="my-badge">You</span>
         </div>
-        <span class="my-meta">Roll: <strong>{{ myRankEntry.rollNumber }}</strong> • {{ myRankEntry.department }} ({{ myRankEntry.batch }})</span>
+        <span class="my-meta">Roll: <strong>{{ myRankEntry.rollNumber }}</strong> • {{ myRankEntry.department }}</span>
       </div>
     </div>
 
     <div class="my-standing-stats">
       <div class="stat-box neu-card-inset">
         <span class="stat-lbl">Problems Completed</span>
-        <span class="stat-val" style="color: var(--neu-primary);">🏆 {{ myRankEntry.totalSolved }}</span>
+        <span class="stat-val" style="color: var(--neu-primary);">🏆 {{ myRankEntry.totalSolved }} / {{ totalProblems }}</span>
       </div>
       <div class="stat-box neu-card-inset">
-        <span class="stat-lbl">Platform Accuracy</span>
-        <span class="stat-val" style="color: var(--neu-success);">🎯 {{ myRankEntry.accuracyRate }}%</span>
+        <span class="stat-lbl">Solved Percentage</span>
+        <span class="stat-val" style="color: var(--neu-success);">📊 {{ myRankEntry.completionRate }}%</span>
       </div>
       <div class="stat-box neu-card-inset">
         <span class="stat-lbl">Daily Streak</span>
@@ -90,10 +82,10 @@
         {{ filteredEntries[1].name.charAt(0) }}
       </div>
       <h3 class="student-name">{{ filteredEntries[1].name }}</h3>
-      <span class="student-meta">{{ filteredEntries[1].rollNumber }} • {{ filteredEntries[1].department }}</span>
+      <span class="student-meta">{{ filteredEntries[1].rollNumber }} • {{ getDepartmentShortLabel(filteredEntries[1].department) }}</span>
       <div class="stat-pill neu-card-inset">
-        <span class="solved-hero">🏆 {{ filteredEntries[1].totalSolved }} Solved</span>
-        <span class="accuracy-tag">🎯 {{ filteredEntries[1].accuracyRate }}%</span>
+        <span class="solved-hero">🏆 {{ filteredEntries[1].totalSolved }}/{{ totalProblems }}</span>
+        <span class="accuracy-tag">📊 {{ filteredEntries[1].completionRate }}%</span>
       </div>
     </div>
 
@@ -110,10 +102,10 @@
         {{ filteredEntries[0].name.charAt(0) }}
       </div>
       <h2 class="student-name gold-name">{{ filteredEntries[0].name }}</h2>
-      <span class="student-meta">{{ filteredEntries[0].rollNumber }} • {{ filteredEntries[0].department }}</span>
+      <span class="student-meta">{{ filteredEntries[0].rollNumber }} • {{ getDepartmentShortLabel(filteredEntries[0].department) }}</span>
       <div class="stat-pill neu-card-inset">
-        <span class="solved-hero gold-hero">🏆 {{ filteredEntries[0].totalSolved }} Solved</span>
-        <span class="accuracy-tag">🎯 {{ filteredEntries[0].accuracyRate }}%</span>
+        <span class="solved-hero gold-hero">🏆 {{ filteredEntries[0].totalSolved }}/{{ totalProblems }}</span>
+        <span class="accuracy-tag">📊 {{ filteredEntries[0].completionRate }}%</span>
       </div>
     </div>
 
@@ -129,10 +121,10 @@
         {{ filteredEntries[2].name.charAt(0) }}
       </div>
       <h3 class="student-name">{{ filteredEntries[2].name }}</h3>
-      <span class="student-meta">{{ filteredEntries[2].rollNumber }} • {{ filteredEntries[2].department }}</span>
+      <span class="student-meta">{{ filteredEntries[2].rollNumber }} • {{ getDepartmentShortLabel(filteredEntries[2].department) }}</span>
       <div class="stat-pill neu-card-inset">
-        <span class="solved-hero">🏆 {{ filteredEntries[2].totalSolved }} Solved</span>
-        <span class="accuracy-tag">🎯 {{ filteredEntries[2].accuracyRate }}%</span>
+        <span class="solved-hero">🏆 {{ filteredEntries[2].totalSolved }}/{{ totalProblems }}</span>
+        <span class="accuracy-tag">📊 {{ filteredEntries[2].completionRate }}%</span>
       </div>
     </div>
   </section>
@@ -143,9 +135,8 @@
       <span class="col-rank">Rank</span>
       <span class="col-student">Student</span>
       <span class="col-dept">Department</span>
-      <span class="col-batch">Batch</span>
-      <span class="col-solved-header">Problems Completed</span>
-      <span class="col-accuracy">Accuracy</span>
+      <span class="col-solved-header">Problems Solved</span>
+      <span class="col-accuracy">Solved %</span>
     </div>
 
     <div class="table-body">
@@ -172,32 +163,29 @@
         </div>
 
         <div class="col-dept">
-          <span class="neu-badge neu-chip">{{ item.department }}</span>
-        </div>
-
-        <div class="col-batch">
-          <span class="batch-text">{{ item.batch }}</span>
+          <span class="neu-badge neu-chip" [title]="item.department">{{ getDepartmentShortLabel(item.department) }}</span>
         </div>
 
         <div class="col-solved-cell">
           <div class="solved-pill-display">
-            <span class="solved-num">{{ item.totalSolved }}</span>
-            <span class="solved-label">completed</span>
+            <span class="solved-num">{{ item.totalSolved }} / {{ totalProblems }}</span>
+            <span class="solved-label">solved</span>
           </div>
         </div>
 
         <div class="col-accuracy">
-          <div class="accuracy-bar-wrapper">
+          <div class="accuracy-bar-wrapper" [title]="'Submission accuracy: ' + item.accuracyRate + '%'">
             <div class="accuracy-track">
-              <div class="accuracy-fill" [style.width.%]="item.accuracyRate"></div>
+              <div class="accuracy-fill" [style.width.%]="item.completionRate"></div>
             </div>
-            <span class="accuracy-text">{{ item.accuracyRate }}%</span>
+            <span class="accuracy-text">{{ item.completionRate }}%</span>
           </div>
         </div>
       </div>
 
-      <div class="empty-filter-state" *ngIf="filteredEntries.length === 0">
-        <p>No students found matching the selected department and batch filters.</p>
+      <div class="empty-filter-state" *ngIf="filteredEntries.length === 0 && !isLoading">
+        <p *ngIf="errorMessage">{{ errorMessage }}</p>
+        <p *ngIf="!errorMessage">No students found matching the selected department and batch filters.</p>
       </div>
     </div>
   </section>
